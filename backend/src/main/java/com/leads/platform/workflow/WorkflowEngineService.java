@@ -52,14 +52,15 @@ public class WorkflowEngineService {
                     switch (type) {
                         case "SET_FIELD" -> {
                             String field = String.valueOf(action.get("field")).replaceAll("[^a-z0-9_]", "");
-                            String value = renderTemplate(String.valueOf(action.getOrDefault("value", "")), recordData);
+                            String rawValue = renderTemplate(String.valueOf(action.getOrDefault("value", "")), recordData);
                             if (!field.isBlank() && recordId != null) {
+                                Object typedValue = coerceFieldValue(entityName, field, rawValue);
                                 jdbc.update(
                                         "UPDATE " + tableName + " SET " + field + " = ?, updated_at = NOW() WHERE id = ?::uuid",
-                                        value, recordId
+                                        typedValue, recordId
                                 );
-                                recordData.put(field, value);
-                                executed.add("SET_FIELD " + field + "=" + value);
+                                recordData.put(field, typedValue);
+                                executed.add("SET_FIELD " + field + "=" + rawValue);
                             }
                         }
                         case "CREATE_ACTIVITY" -> {
@@ -150,6 +151,29 @@ public class WorkflowEngineService {
             res = res.replace("{{" + entry.getKey() + "}}", val);
         }
         return res;
+    }
+
+    private Object coerceFieldValue(String entityName, String fieldName, String rawValue) {
+        if (rawValue == null) return null;
+        String trimmed = rawValue.trim();
+        List<String> types = jdbc.queryForList(
+                "SELECT f.data_type FROM meta_fields f " +
+                        "JOIN meta_entities e ON e.id = f.entity_id " +
+                        "WHERE e.entity_name = ? AND (f.field_name = ? OR f.column_name = ?) LIMIT 1",
+                String.class, entityName, fieldName, fieldName
+        );
+        String dataType = types.isEmpty() ? "STRING" : String.valueOf(types.get(0)).toUpperCase();
+        if (trimmed.isEmpty() && !"STRING".equals(dataType) && !"TEXT".equals(dataType)) {
+            return null;
+        }
+        return switch (dataType) {
+            case "INTEGER" -> Integer.parseInt(trimmed);
+            case "DECIMAL" -> new java.math.BigDecimal(trimmed);
+            case "BOOLEAN" -> "true".equalsIgnoreCase(trimmed) || "1".equals(trimmed);
+            case "DATE" -> java.sql.Date.valueOf(LocalDate.parse(trimmed.length() >= 10 ? trimmed.substring(0, 10) : trimmed));
+            case "UUID_REF" -> UUID.fromString(trimmed);
+            default -> rawValue;
+        };
     }
 
     private void logExecution(String wfId, String wfCode, String entityName, String recordId,
