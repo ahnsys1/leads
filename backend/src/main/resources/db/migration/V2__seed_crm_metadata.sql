@@ -55,6 +55,7 @@ CREATE INDEX idx_contacts_email ON contacts(email);
 
 CREATE TABLE leads (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    lead_number     DECIMAL,
     title           VARCHAR(200) NOT NULL,
     first_name      VARCHAR(100),
     last_name       VARCHAR(100),
@@ -76,6 +77,7 @@ CREATE TABLE leads (
 CREATE INDEX idx_leads_status ON leads(status);
 CREATE INDEX idx_leads_owner ON leads(owner_username);
 CREATE INDEX idx_leads_email ON leads(email);
+CREATE INDEX idx_leads_lead_number ON leads(lead_number);
 
 CREATE TABLE opportunities (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -256,7 +258,8 @@ FROM meta_entities, (VALUES
     ('next_action',     'next_action',     'Další krok',          'STRING',  255,  TRUE,  FALSE, NULL,  NULL,                                                     FALSE, TRUE,  TRUE,  FALSE, 120),
     ('next_action_at',  'next_action_at',  'Termín dalšího kroku','DATE',    NULL, TRUE,  FALSE, NULL,  NULL,                                                     FALSE, TRUE,  TRUE,  FALSE, 130),
     ('converted',       'converted',       'Převedeno',           'BOOLEAN', NULL, FALSE, FALSE, 'false',NULL,                                                    FALSE, TRUE,  FALSE, TRUE,  140),
-    ('notes',           'notes',           'Poznámky',            'TEXT',    NULL, TRUE,  FALSE, NULL,  NULL,                                                     FALSE, FALSE, TRUE,  FALSE, 150)
+    ('notes',           'notes',           'Poznámky',            'TEXT',    NULL, TRUE,  FALSE, NULL,  NULL,                                                     FALSE, FALSE, TRUE,  FALSE, 150),
+    ('lead_number',     'lead_number',     'Číslo leadu',         'DECIMAL', NULL, TRUE,  FALSE, NULL,  NULL,                                                     TRUE,  TRUE,  TRUE,  FALSE, 160)
 ) AS f(field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, sort_order)
 WHERE entity_name = 'lead';
 
