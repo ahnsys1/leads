@@ -62,6 +62,7 @@ CREATE INDEX idx_lead_types_name ON lead_types(name);
 CREATE TABLE leads (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     lead_number     DECIMAL,
+    lead_type_id    UUID REFERENCES lead_types(id) ON DELETE SET NULL,
     title           VARCHAR(200) NOT NULL,
     first_name      VARCHAR(100),
     last_name       VARCHAR(100),
@@ -84,6 +85,7 @@ CREATE INDEX idx_leads_status ON leads(status);
 CREATE INDEX idx_leads_owner ON leads(owner_username);
 CREATE INDEX idx_leads_email ON leads(email);
 CREATE INDEX idx_leads_lead_number ON leads(lead_number);
+CREATE INDEX idx_leads_lead_type ON leads(lead_type_id);
 
 CREATE TABLE opportunities (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -267,7 +269,8 @@ FROM meta_entities, (VALUES
     ('next_action_at',  'next_action_at',  'Termín dalšího kroku','DATE',    NULL, TRUE,  FALSE, NULL,  NULL,                                                     FALSE, TRUE,  TRUE,  FALSE, 130),
     ('converted',       'converted',       'Převedeno',           'BOOLEAN', NULL, FALSE, FALSE, 'false',NULL,                                                    FALSE, TRUE,  FALSE, TRUE,  140),
     ('notes',           'notes',           'Poznámky',            'TEXT',    NULL, TRUE,  FALSE, NULL,  NULL,                                                     FALSE, FALSE, TRUE,  FALSE, 150),
-    ('lead_number',     'lead_number',     'Číslo leadu',         'DECIMAL', NULL, TRUE,  FALSE, NULL,  NULL,                                                     TRUE,  TRUE,  TRUE,  FALSE, 160)
+    ('lead_number',     'lead_number',     'Číslo leadu',         'DECIMAL', NULL, TRUE,  FALSE, NULL,  NULL,                                                     TRUE,  TRUE,  TRUE,  FALSE, 160),
+    ('lead_type_id',    'lead_type_id',    'Typ leadu',           'UUID_REF',NULL, TRUE,  FALSE, NULL,  NULL,                                                     TRUE,  TRUE,  TRUE,  FALSE, 170)
 ) AS f(field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, sort_order)
 WHERE entity_name = 'lead';
 
@@ -346,7 +349,11 @@ VALUES
 ('activity_account',
  (SELECT id FROM meta_entities WHERE entity_name = 'activity'),
  (SELECT id FROM meta_entities WHERE entity_name = 'account'),
- 'MANY_TO_ONE', 'account_id', 'id', 'Firma', 'name', 'SET NULL');
+ 'MANY_TO_ONE', 'account_id', 'id', 'Firma', 'name', 'SET NULL'),
+('lead_lead_type',
+ (SELECT id FROM meta_entities WHERE entity_name = 'lead'),
+ (SELECT id FROM meta_entities WHERE entity_name = 'lead_type'),
+ 'MANY_TO_ONE', 'lead_type_id', 'id', 'Typ leadu', 'name', 'SET NULL');
 
 -- ----------------------------------------------------------------------------
 -- 6. Metadata: Validation Rules (enforced on BOTH backend API and Angular UI)
