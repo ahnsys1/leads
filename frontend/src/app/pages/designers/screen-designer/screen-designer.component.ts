@@ -73,24 +73,73 @@ import { TranslatePipe } from '../../../shared/translate.pipe';
                 </div>
               </div>
               <h4 class="mb-2">Widgety</h4>
-              @for (w of (config.widgets || []); track w.id) {
-                <div class="widget-row">
-                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="w.visible" /> <strong>{{ w.id }}</strong> ({{ w.type }})</label>
-                  <input class="sm-input" type="number" [(ngModel)]="w.order" placeholder="Pořadí" style="width:90px" />
-                  <input class="sm-input" [(ngModel)]="w.titleKey" placeholder="i18n klíč" />
-                </div>
-              }
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th class="text-center" style="width:90px">Viditelný</th>
+                      <th>ID widgetu</th>
+                      <th style="width:110px">Typ</th>
+                      <th style="width:110px">Pořadí</th>
+                      <th>i18n klíč</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (w of (config.widgets || []); track w.id) {
+                      <tr>
+                        <td class="text-center">
+                          <input type="checkbox" [(ngModel)]="w.visible" />
+                        </td>
+                        <td class="mono"><strong>{{ w.id }}</strong></td>
+                        <td><span class="badge badge-blue">{{ w.type }}</span></td>
+                        <td>
+                          <input class="cell-input" type="number" [(ngModel)]="w.order" placeholder="Pořadí" />
+                        </td>
+                        <td>
+                          <input class="cell-input" [(ngModel)]="w.titleKey" placeholder="i18n klíč" />
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="5" class="muted">Žádné widgety.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+
               <h4 class="mt-3 mb-2">Tlačítka v hlavičce</h4>
-              @for (a of (config.actions || []); track $index) {
-                <div class="widget-row">
-                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="a.visible" /> {{ a.route }}</label>
-                  <input class="sm-input" [(ngModel)]="a.labelKey" placeholder="i18n klíč" />
-                  <select class="sm-input" [(ngModel)]="a.variant" style="width:120px">
-                    <option value="default">default</option>
-                    <option value="primary">primary</option>
-                  </select>
-                </div>
-              }
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th class="text-center" style="width:90px">Viditelné</th>
+                      <th>Route</th>
+                      <th>i18n klíč</th>
+                      <th style="width:140px">Varianta</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (a of (config.actions || []); track $index) {
+                      <tr>
+                        <td class="text-center">
+                          <input type="checkbox" [(ngModel)]="a.visible" />
+                        </td>
+                        <td class="mono">{{ a.route }}</td>
+                        <td>
+                          <input class="cell-input" [(ngModel)]="a.labelKey" placeholder="i18n klíč" />
+                        </td>
+                        <td>
+                          <select class="cell-input" [(ngModel)]="a.variant">
+                            <option value="default">default</option>
+                            <option value="primary">primary</option>
+                          </select>
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="4" class="muted">Žádná tlačítka.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
             </div>
           }
 
@@ -190,11 +239,11 @@ import { TranslatePipe } from '../../../shared/translate.pipe';
     .item-btn.active { border-color: var(--primary); background: var(--primary-soft); }
     .inline-chk { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; cursor: pointer; }
     .inline-chk input { width: auto; }
-    .widget-row {
-      display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border);
-      border-radius: 7px; margin-bottom: 6px; background: var(--surface-alt); flex-wrap: wrap;
+    .text-center { text-align: center; }
+    .cell-input {
+      width: 100%; padding: 6px 8px; border: 1px solid var(--border-strong);
+      border-radius: 5px; font-size: 13px; font-family: inherit; background: #fff;
     }
-    .sm-input { padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: 5px; font-size: 12px; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; font-size: 12px; cursor: pointer; }
     .chip.selected { background: var(--primary); color: #fff; border-color: var(--primary); }

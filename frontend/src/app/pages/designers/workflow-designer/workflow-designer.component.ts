@@ -76,28 +76,48 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
             <h3>1. Podmínky (AND)</h3>
             <button class="btn btn-sm" (click)="conditions.push({field:'',operator:'EQUALS',value:''})">+ Přidat podmínku</button>
           </div>
-          @for (c of conditions; track $index; let i = $index) {
-            <div class="form-grid cols-4 mb-2">
-              <div class="field"><input [(ngModel)]="c.field" placeholder="Pole (např. score)" /></div>
-              <div class="field">
-                <select [(ngModel)]="c.operator">
-                  <option value="EQUALS">EQUALS (=)</option>
-                  <option value="NOT_EQUALS">NOT_EQUALS (!=)</option>
-                  <option value="CONTAINS">CONTAINS</option>
-                  <option value="GTE">GTE (>=)</option>
-                  <option value="GT">GT (>)</option>
-                  <option value="LTE">LTE (<=)</option>
-                  <option value="LT">LT (<)</option>
-                  <option value="IS_EMPTY">IS_EMPTY</option>
-                  <option value="NOT_EMPTY">NOT_EMPTY</option>
-                </select>
-              </div>
-              <div class="field"><input [(ngModel)]="c.value" placeholder="Hodnota" /></div>
-              <div><button class="btn btn-sm btn-danger" (click)="conditions.splice(i, 1)">Odebrat</button></div>
-            </div>
-          } @empty {
-            <div class="muted">Bez podmínek — spustí se vždy při triggeru.</div>
-          }
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Pole</th>
+                  <th style="width:180px">Operátor</th>
+                  <th>Hodnota</th>
+                  <th class="text-right" style="width:100px">Akce</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of conditions; track $index; let i = $index) {
+                  <tr>
+                    <td>
+                      <input class="cell-input" [(ngModel)]="c.field" placeholder="Pole (např. score)" />
+                    </td>
+                    <td>
+                      <select class="cell-input" [(ngModel)]="c.operator">
+                        <option value="EQUALS">EQUALS (=)</option>
+                        <option value="NOT_EQUALS">NOT_EQUALS (!=)</option>
+                        <option value="CONTAINS">CONTAINS</option>
+                        <option value="GTE">GTE (>=)</option>
+                        <option value="GT">GT (>)</option>
+                        <option value="LTE">LTE (<=)</option>
+                        <option value="LT">LT (<)</option>
+                        <option value="IS_EMPTY">IS_EMPTY</option>
+                        <option value="NOT_EMPTY">NOT_EMPTY</option>
+                      </select>
+                    </td>
+                    <td>
+                      <input class="cell-input" [(ngModel)]="c.value" placeholder="Hodnota" />
+                    </td>
+                    <td class="text-right">
+                      <button class="btn btn-sm btn-danger" (click)="conditions.splice(i, 1)">Odebrat</button>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="4" class="muted">Bez podmínek — spustí se vždy při triggeru.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div class="card">
@@ -105,31 +125,46 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
             <h3>2. Akce</h3>
             <button class="btn btn-sm" (click)="actions.push({type:'CREATE_ACTIVITY',subject:'Úkol: {{title}}',activityType:'TASK',status:'PLANNED',daysOffset:1})">+ Přidat akci</button>
           </div>
-          @for (a of actions; track $index; let i = $index) {
-            <div class="action-box">
-              <div class="form-grid cols-3">
-                <div class="field">
-                  <label>Typ akce</label>
-                  <select [(ngModel)]="a.type">
-                    <option value="SET_FIELD">SET_FIELD</option>
-                    <option value="CREATE_ACTIVITY">CREATE_ACTIVITY</option>
-                    <option value="LOG_EVENT">LOG_EVENT</option>
-                  </select>
-                </div>
-                @if (a.type === 'SET_FIELD') {
-                  <div class="field"><label>Pole</label><input [(ngModel)]="a.field" placeholder="status" /></div>
-                  <div class="field"><label>Nová hodnota</label><input [(ngModel)]="a.value" placeholder="QUALIFIED" /></div>
-                } @else if (a.type === 'CREATE_ACTIVITY') {
-                  <div class="field"><label>Předmět (šablona)</label><input [(ngModel)]="a.subject" [placeholder]="subjectHint" /></div>
-                  <div class="field"><label>Počet dní</label><input type="number" [(ngModel)]="a.daysOffset" /></div>
-                } @else {
-                  <div class="field"><label>Zpráva</label><input [(ngModel)]="a.message" /></div>
-                  <div></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:185px">Typ akce</th>
+                  <th>Parametr (Pole / Předmět / Zpráva)</th>
+                  <th style="width:200px">Hodnota / Počet dní</th>
+                  <th class="text-right" style="width:100px">Akce</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (a of actions; track $index; let i = $index) {
+                  <tr>
+                    <td>
+                      <select class="cell-input" [(ngModel)]="a.type">
+                        <option value="SET_FIELD">SET_FIELD</option>
+                        <option value="CREATE_ACTIVITY">CREATE_ACTIVITY</option>
+                        <option value="LOG_EVENT">LOG_EVENT</option>
+                      </select>
+                    </td>
+                    @if (a.type === 'SET_FIELD') {
+                      <td><input class="cell-input" [(ngModel)]="a.field" placeholder="status" /></td>
+                      <td><input class="cell-input" [(ngModel)]="a.value" placeholder="QUALIFIED" /></td>
+                    } @else if (a.type === 'CREATE_ACTIVITY') {
+                      <td><input class="cell-input" [(ngModel)]="a.subject" [placeholder]="subjectHint" /></td>
+                      <td><input class="cell-input" type="number" [(ngModel)]="a.daysOffset" placeholder="Počet dní" /></td>
+                    } @else {
+                      <td><input class="cell-input" [(ngModel)]="a.message" placeholder="Zpráva do logu" /></td>
+                      <td class="muted">—</td>
+                    }
+                    <td class="text-right">
+                      <button class="btn btn-sm btn-danger" (click)="actions.splice(i, 1)">Odebrat</button>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="4" class="muted">Zatím žádné akce.</td></tr>
                 }
-              </div>
-              <button class="btn btn-sm btn-danger mt-2" (click)="actions.splice(i, 1)">Odebrat akci</button>
-            </div>
-          }
+              </tbody>
+            </table>
+          </div>
         </div>
 
         @if (workflowCode) {
@@ -180,9 +215,12 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
       background: #fff; cursor: pointer;
     }
     .item-btn.active { border-color: var(--primary); background: var(--primary-soft); }
-    .action-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
     .inline-chk { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
     .inline-chk input { width: auto; }
+    .cell-input {
+      width: 100%; padding: 6px 8px; border: 1px solid var(--border-strong);
+      border-radius: 5px; font-size: 13px; font-family: inherit; background: #fff;
+    }
   `]
 })
 export class WorkflowDesignerComponent implements OnInit {
