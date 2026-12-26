@@ -191,6 +191,7 @@ WHERE r.code = 'ANALYST'
 -- ----------------------------------------------------------------------------
 INSERT INTO meta_entities (entity_name, table_name, display_name, plural_name, description, module_code, icon, display_field, status, deployed, system_entity, current_version, created_by) VALUES
 ('pipeline_stage', 'pipeline_stages', 'Fáze pipeline', 'Fáze pipeline', 'Fáze obchodní pipeline s pravděpodobností uzavření', 'pipeline_stages', 'list',      'name',      'PUBLISHED', TRUE, TRUE, 1, 'system'),
+('lead_type',      'lead_types',      'Typ leadu',     'Typy leadů',    'Číselník typů leadů',                                'lead_types',      'tag',       'name',      'PUBLISHED', TRUE, TRUE, 1, 'system'),
 ('account',        'accounts',        'Firma',         'Firmy',         'Obchodní společnosti a zákazníci',                   'accounts',        'building',  'name',      'PUBLISHED', TRUE, TRUE, 1, 'system'),
 ('contact',        'contacts',        'Kontakt',       'Kontakty',      'Kontaktní osoby u firem',                            'contacts',        'users',     'full_name', 'PUBLISHED', TRUE, TRUE, 1, 'system'),
 ('lead',           'leads',           'Lead',          'Leady',         'Potenciální obchodní poptávky před kvalifikací',     'leads',           'target',    'title',     'PUBLISHED', TRUE, TRUE, 1, 'system'),
@@ -269,6 +270,14 @@ FROM meta_entities, (VALUES
     ('lead_number',     'lead_number',     'Číslo leadu',         'DECIMAL', NULL, TRUE,  FALSE, NULL,  NULL,                                                     TRUE,  TRUE,  TRUE,  FALSE, 160)
 ) AS f(field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, sort_order)
 WHERE entity_name = 'lead';
+
+-- lead_type
+INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, indexed, list_visible, form_visible, sort_order)
+SELECT id, f.field_name, f.column_name, f.display_name, f.data_type, f.length, f.nullable, f.unique_value, f.default_value, f.indexed, f.list_visible, f.form_visible, f.sort_order
+FROM meta_entities, (VALUES
+    ('name', 'name', 'Název typu leadu', 'STRING', 80, FALSE, TRUE, NULL, TRUE, TRUE, TRUE, 10)
+) AS f(field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, indexed, list_visible, form_visible, sort_order)
+WHERE entity_name = 'lead_type';
 
 -- opportunity
 INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, sort_order)
@@ -367,7 +376,9 @@ FROM meta_entities, (VALUES
     ('pipeline_stage', 'code',     'REQUIRED', NULL,  'Kód fáze je povinný.'),
     ('pipeline_stage', 'name',     'REQUIRED', NULL,  'Název fáze je povinný.'),
     ('pipeline_stage', 'probability', 'MIN',   '0',   'Pravděpodobnost nesmí být menší než 0.'),
-    ('pipeline_stage', 'probability', 'MAX',   '100', 'Pravděpodobnost nesmí být větší než 100.')
+    ('pipeline_stage', 'probability', 'MAX',   '100', 'Pravděpodobnost nesmí být větší než 100.'),
+    ('lead_type', 'name',             'REQUIRED', NULL, 'Název typu leadu je povinný.'),
+    ('lead_type', 'name',             'UNIQUE',   NULL, 'Tento typ leadu již existuje.')
 ) AS r(ent, field_name, rule_type, rule_value, error_message)
 WHERE meta_entities.entity_name = r.ent;
 
