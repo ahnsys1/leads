@@ -53,6 +53,12 @@ CREATE TABLE contacts (
 CREATE INDEX idx_contacts_account ON contacts(account_id);
 CREATE INDEX idx_contacts_email ON contacts(email);
 
+CREATE TABLE lead_types (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            VARCHAR(80) NOT NULL UNIQUE
+);
+CREATE INDEX idx_lead_types_name ON lead_types(name);
+
 CREATE TABLE leads (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     lead_number     DECIMAL,
@@ -130,6 +136,7 @@ INSERT INTO app_modules (code, name, description, category, icon, route, entity_
 ('opportunities',     'Příležitosti',       'Obchodní příležitosti a nabídky',                   'CRM',      'briefcase', '/data/opportunity',     'opportunity',   60, TRUE),
 ('activities',        'Aktivity a úkoly',   'Hovory, schůzky, e-maily a úkoly',                  'CRM',      'calendar',  '/data/activity',        'activity',      70, TRUE),
 ('pipeline_stages',   'Fáze pipeline',      'Číselník fází obchodního procesu',                  'CRM',      'list',      '/data/pipeline_stage',  'pipeline_stage',75, TRUE),
+('lead_types',        'Typy leadů',         'Číselník typů leadů',                               'CRM',      'tag',       '/data/lead_type',       'lead_type',     76, TRUE),
 ('reports',           'Reporty',            'Metadata reporty a analytika prodeje',              'ANALYTICS','chart',     '/reports',              NULL,            80, TRUE),
 ('schema_designer',   'Schema Designer',    'Návrh databázových tabulek, polí, vazeb a validací','DESIGNER', 'database',  '/designers/schema',     NULL,            90, TRUE),
 ('form_designer',     'Form Designer',      'Návrh formulářů a obrazovek z metadat',             'DESIGNER', 'layout',    '/designers/forms',      NULL,            100, TRUE),
