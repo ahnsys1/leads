@@ -17,8 +17,12 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
         <div class="page-subtitle">Navrhujte tabulky, sloupce, vazby a validační pravidla. Nasazení provede bezpečný PostgreSQL DDL a uloží verzi.</div>
       </div>
       <div class="toolbar">
-        <button class="btn" (click)="showNewEntity.set(!showNewEntity())">+ Nová tabulka / entita</button>
+        <button class="btn" (click)="showNewEntity.set(!showNewEntity()); showRenameEntity.set(false); showDeleteConfirm.set(false)">+ Nová tabulka / entita</button>
         @if (selected()) {
+          <button class="btn" (click)="openRename()">✎ Přejmenovat / Upravit</button>
+          @if (!selected()!.systemEntity) {
+            <button class="btn btn-danger" (click)="openDelete()">Smazat entitu</button>
+          }
           <button class="btn btn-primary" (click)="deploy()">Nasadit do PostgreSQL (DDL + Verze)</button>
         }
       </div>
@@ -26,6 +30,55 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
 
     @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
     @if (message()) { <div class="alert alert-success">{{ message() }}</div> }
+
+    @if (showRenameEntity() && selected(); as ent) {
+      <div class="card mb-2">
+        <h3 class="mb-2">Přejmenovat / upravit entitu: {{ ent.displayName }}</h3>
+        <div class="form-grid cols-4">
+          <div class="field">
+            <label>Kód entity {{ ent.systemEntity ? '(systémová – zamčeno)' : '' }}</label>
+            <input [(ngModel)]="renameForm.entityName" [disabled]="ent.systemEntity" />
+          </div>
+          <div class="field">
+            <label>Název tabulky (DB) {{ ent.systemEntity ? '(systémová – zamčeno)' : '' }}</label>
+            <input [(ngModel)]="renameForm.tableName" [disabled]="ent.systemEntity" />
+          </div>
+          <div class="field">
+            <label>Zobrazovaný název</label>
+            <input [(ngModel)]="renameForm.displayName" />
+          </div>
+          <div class="field">
+            <label>Množné číslo</label>
+            <input [(ngModel)]="renameForm.pluralName" />
+          </div>
+        </div>
+        <div class="field mt-2">
+          <label>Popis</label>
+          <input [(ngModel)]="renameForm.description" />
+        </div>
+        <div class="toolbar mt-2">
+          <button class="btn btn-primary btn-sm" (click)="saveRename()">Uložit změny</button>
+          <button class="btn btn-sm" (click)="showRenameEntity.set(false)">Zrušit</button>
+        </div>
+      </div>
+    }
+
+    @if (showDeleteConfirm() && selected(); as ent) {
+      <div class="card mb-2 delete-box">
+        <h3 class="mb-2" style="color:var(--danger)">Smazat entitu „{{ ent.displayName }}“ ({{ ent.entityName }})?</h3>
+        <p class="muted" style="margin:0 0 10px">
+          Odstraní metadata entity, její pole, vazby, validační pravidla, formuláře, workflow, reporty, obrazovky i vlastní RBAC modul.
+        </p>
+        <label class="inline-chk mb-2">
+          <input type="checkbox" [(ngModel)]="dropPhysicalTable" />
+          Smazat také fyzickou tabulku <strong class="mono">{{ ent.tableName }}</strong> v PostgreSQL (DROP TABLE)
+        </label>
+        <div class="toolbar mt-2">
+          <button class="btn btn-danger btn-sm" (click)="confirmDelete()">Potvrdit smazání</button>
+          <button class="btn btn-sm" (click)="showDeleteConfirm.set(false)">Zrušit</button>
+        </div>
+      </div>
+    }
 
     @if (showNewEntity()) {
       <div class="card mb-2">
@@ -97,7 +150,10 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                         <td>{{ f.indexed ? 'Ano' : '—' }}</td>
                         <td>{{ f.listVisible ? 'Ano' : '—' }}</td>
                         <td class="text-right">
-                          <button class="btn btn-sm btn-danger" (click)="deleteField(f.id!)">Odebrat</button>
+                          <div class="flex gap-2" style="justify-content:flex-end">
+                            <button class="btn btn-sm" (click)="editField(f)">Upravit</button>
+                            <button class="btn btn-sm btn-danger" (click)="deleteField(f.id!)">Odebrat</button>
+                          </div>
                         </td>
                       </tr>
                     }
@@ -105,10 +161,18 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                 </table>
               </div>
 
-              <div class="add-box mt-3">
-                <h4 class="mb-2">Přidat / upravit sloupec</h4>
+              <div class="add-box mt-3" [class.editing-box]="!!editingFieldName()">
+                <div class="flex justify-between items-center mb-2">
+                  <h4>{{ editingFieldName() ? 'Upravit sloupec: ' + editingFieldName() : 'Přidat / upravit sloupec' }}</h4>
+                  @if (editingFieldName()) {
+                    <button class="btn btn-sm" (click)="cancelEditField()">Zrušit úpravu</button>
+                  }
+                </div>
                 <div class="form-grid cols-4">
-                  <div class="field"><label>Název pole</label><input [(ngModel)]="newField.fieldName" placeholder="priority" /></div>
+                  <div class="field">
+                    <label>Název pole</label>
+                    <input [(ngModel)]="newField.fieldName" [disabled]="!!editingFieldName()" placeholder="priority" />
+                  </div>
                   <div class="field"><label>Popisek</label><input [(ngModel)]="newField.displayName" placeholder="Priorita" /></div>
                   <div class="field">
                     <label>Datový typ</label>
@@ -131,12 +195,24 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                 <div class="form-grid cols-3 mt-2">
                   <div class="field"><label>Enum hodnoty (čárkou)</label><input [(ngModel)]="enumCsv" placeholder="LOW,MEDIUM,HIGH" /></div>
                   <div class="field"><label>Výchozí hodnota</label><input [(ngModel)]="newField.defaultValue" /></div>
-                  <div class="field" style="justify-content:flex-end">
-                    <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.nullable" /> Nullable</label>
-                    <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.indexed" /> Indexovat</label>
-                  </div>
+                  <div class="field"><label>Pořadí</label><input type="number" [(ngModel)]="newField.sortOrder" placeholder="100" /></div>
                 </div>
-                <button class="btn btn-primary btn-sm mt-2" (click)="addField()">Uložit pole</button>
+                <div class="flex flex-wrap items-center mt-2">
+                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.nullable" /> Nullable</label>
+                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.uniqueValue" /> Unikátní</label>
+                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.indexed" /> Indexovat</label>
+                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.listVisible" /> Zobrazit v seznamu</label>
+                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.formVisible" /> Zobrazit ve formuláři</label>
+                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.readOnly" /> Pouze pro čtení</label>
+                </div>
+                <div class="toolbar mt-2">
+                  <button class="btn btn-primary btn-sm" (click)="addField()">
+                    {{ editingFieldName() ? 'Uložit změny' : 'Uložit pole' }}
+                  </button>
+                  @if (editingFieldName()) {
+                    <button class="btn btn-sm" (click)="cancelEditField()">Zrušit</button>
+                  }
+                </div>
               </div>
             }
 
@@ -270,9 +346,11 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
     }
     .ent-btn.active { border-color: var(--primary); background: var(--primary-soft); }
     .add-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+    .editing-box { border-color: var(--primary); background: var(--primary-soft); }
     .inline-chk { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; font-weight: 500; }
     .inline-chk input { width: auto; }
     .ddl-box { background: #0f172a; color: #86efac; padding: 12px; border-radius: 8px; margin: 0; font-size: 12px; }
+    .delete-box { border-color: #fecaca; background: #fffafa; }
   `]
 })
 export class SchemaDesignerComponent implements OnInit {
@@ -280,13 +358,18 @@ export class SchemaDesignerComponent implements OnInit {
   selected = signal<MetaEntityBundle | null>(null);
   tab = signal<'fields' | 'relations' | 'validations' | 'versions'>('fields');
   showNewEntity = signal(false);
+  showRenameEntity = signal(false);
+  showDeleteConfirm = signal(false);
+  editingFieldName = signal<string | null>(null);
+  dropPhysicalTable = false;
   ddlLog = signal<string[]>([]);
   verRefresh = signal(0);
   error = signal('');
   message = signal('');
 
   newEntity = { entityName: '', tableName: '', displayName: '', pluralName: '' };
-  newField: any = { fieldName: '', displayName: '', dataType: 'STRING', length: 200, nullable: true, indexed: false, listVisible: true, formVisible: true, defaultValue: '' };
+  renameForm = { entityName: '', tableName: '', displayName: '', pluralName: '', description: '' };
+  newField: any = this.emptyField();
   enumCsv = '';
   newRel = { targetEntityName: 'account', sourceColumn: '', displayLabel: '', onDeleteAction: 'SET NULL', relationType: 'MANY_TO_ONE' };
   newRule = { fieldName: '', ruleType: 'REQUIRED', ruleValue: '', errorMessage: '' };
@@ -307,6 +390,7 @@ export class SchemaDesignerComponent implements OnInit {
     const bundle = await this.api.getEntity(name);
     this.selected.set(bundle);
     this.ddlLog.set([]);
+    this.cancelEditField();
     if (bundle.fields.length) this.newRule.fieldName = bundle.fields[0].fieldName;
   }
 
@@ -332,19 +416,132 @@ export class SchemaDesignerComponent implements OnInit {
     }
   }
 
+  openRename(): void {
+    const ent = this.selected();
+    if (!ent) return;
+    this.renameForm = {
+      entityName: ent.entityName,
+      tableName: ent.tableName,
+      displayName: ent.displayName,
+      pluralName: ent.pluralName,
+      description: ent.description ?? ''
+    };
+    this.showNewEntity.set(false);
+    this.showDeleteConfirm.set(false);
+    this.showRenameEntity.set(true);
+  }
+
+  async saveRename(): Promise<void> {
+    const ent = this.selected();
+    if (!ent) return;
+    this.error.set('');
+    this.message.set('');
+    try {
+      const updated = await this.api.updateEntity(ent.entityName, this.renameForm);
+      this.showRenameEntity.set(false);
+      await this.loadEntities();
+      await this.auth.refreshMe();
+      await this.select(updated.entityName);
+      this.verRefresh.update(v => v + 1);
+      this.message.set(`Entita „${updated.displayName}“ (${updated.entityName}) byla úspěšně aktualizována.`);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Přejmenování entity selhalo.');
+    }
+  }
+
+  openDelete(): void {
+    this.dropPhysicalTable = false;
+    this.showNewEntity.set(false);
+    this.showRenameEntity.set(false);
+    this.showDeleteConfirm.set(true);
+  }
+
+  async confirmDelete(): Promise<void> {
+    const ent = this.selected();
+    if (!ent) return;
+    this.error.set('');
+    this.message.set('');
+    try {
+      await this.api.deleteEntity(ent.entityName, this.dropPhysicalTable);
+      this.showDeleteConfirm.set(false);
+      await this.loadEntities();
+      await this.auth.refreshMe();
+      const list = this.entities();
+      if (list.length) {
+        await this.select(list[0].entityName);
+      } else {
+        this.selected.set(null);
+      }
+      this.message.set(`Entita „${ent.displayName}“ byla smazána${this.dropPhysicalTable ? ' včetně fyzické tabulky' : ''}.`);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Smazání entity selhalo.');
+    }
+  }
+
+  emptyField(): any {
+    return {
+      fieldName: '',
+      displayName: '',
+      dataType: 'STRING',
+      length: 200,
+      nullable: true,
+      uniqueValue: false,
+      indexed: false,
+      listVisible: true,
+      formVisible: true,
+      readOnly: false,
+      sortOrder: 100,
+      defaultValue: ''
+    };
+  }
+
+  editField(f: any): void {
+    this.editingFieldName.set(f.fieldName);
+    this.newField = {
+      fieldName: f.fieldName,
+      columnName: f.columnName || f.fieldName,
+      displayName: f.displayName,
+      dataType: f.dataType || 'STRING',
+      length: f.length ?? null,
+      nullable: f.nullable !== false,
+      uniqueValue: !!f.uniqueValue,
+      indexed: !!f.indexed,
+      listVisible: f.listVisible !== false,
+      formVisible: f.formVisible !== false,
+      readOnly: !!f.readOnly,
+      sortOrder: f.sortOrder ?? 100,
+      defaultValue: f.defaultValue ?? ''
+    };
+    this.enumCsv = Array.isArray(f.enumOptions) ? f.enumOptions.join(', ') : '';
+    this.error.set('');
+    this.message.set('');
+  }
+
+  cancelEditField(): void {
+    this.editingFieldName.set(null);
+    this.newField = this.emptyField();
+    this.enumCsv = '';
+  }
+
   async addField(): Promise<void> {
     if (!this.selected()) return;
     this.error.set('');
+    const wasEditing = !!this.editingFieldName();
     const payload = { ...this.newField };
     if (payload.dataType === 'ENUM' && this.enumCsv.trim()) {
       payload.enumOptions = this.enumCsv.split(',').map(s => s.trim()).filter(Boolean);
+    } else if (payload.dataType !== 'ENUM') {
+      payload.enumOptions = null;
     }
     try {
       const updated = await this.api.saveField(this.selected()!.entityName, payload);
       this.selected.set(updated);
-      this.newField = { fieldName: '', displayName: '', dataType: 'STRING', length: 200, nullable: true, indexed: false, listVisible: true, formVisible: true, defaultValue: '' };
-      this.enumCsv = '';
-      this.message.set('Sloupec uložen do metadat. Pro aplikaci do PostgreSQL klikněte na „Nasadit do PostgreSQL“.');
+      this.cancelEditField();
+      this.message.set(
+        wasEditing
+          ? 'Sloupec byl aktualizován v metadatech. Pro aplikaci změn do PostgreSQL klikněte na „Nasadit do PostgreSQL“.'
+          : 'Sloupec uložen do metadat. Pro aplikaci do PostgreSQL klikněte na „Nasadit do PostgreSQL“.'
+      );
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Uložení pole selhalo.');
     }

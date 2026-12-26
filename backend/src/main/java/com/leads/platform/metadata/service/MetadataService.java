@@ -184,6 +184,134 @@ public class MetadataService {
     }
 
     @Transactional
+    public Map<String, Object> updateEntity(String oldEntityName, Map<String, Object> body) {
+        Map<String, Object> existing = getEntityBundle(oldEntityName);
+        String entityId = String.valueOf(existing.get("id"));
+        boolean systemEntity = Boolean.TRUE.equals(existing.get("systemEntity"));
+        String oldTableName = String.valueOf(existing.get("tableName"));
+
+        String displayName = body.get("displayName") != null && !str(body, "displayName").isBlank()
+                ? str(body, "displayName") : String.valueOf(existing.get("displayName"));
+        String pluralName = body.get("pluralName") != null && !str(body, "pluralName").isBlank()
+                ? str(body, "pluralName") : String.valueOf(existing.get("pluralName"));
+        String description = body.containsKey("description") ? str(body, "description") : str(existing, "description");
+
+        String newEntityName = oldEntityName;
+        String newTableName = oldTableName;
+        if (!systemEntity) {
+            if (body.get("entityName") != null && !str(body, "entityName").isBlank()) {
+                newEntityName = deployer.sanitizeIdent(str(body, "entityName"), "entityName");
+            }
+            if (body.get("tableName") != null && !str(body, "tableName").isBlank()) {
+                newTableName = deployer.sanitizeIdent(str(body, "tableName"), "tableName");
+            }
+        }
+
+        if (!newEntityName.equals(oldEntityName)) {
+            Boolean exists = jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM meta_entities WHERE entity_name = ?)", Boolean.class, newEntityName
+            );
+            if (Boolean.TRUE.equals(exists)) {
+                throw ApiException.conflict("Entita s kódem '" + newEntityName + "' již existuje.");
+            }
+        }
+
+        if (!newTableName.equals(oldTableName)) {
+            Boolean metaExists = jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM meta_entities WHERE table_name = ?)", Boolean.class, newTableName
+            );
+            if (Boolean.TRUE.equals(metaExists)) {
+                throw ApiException.conflict("Tabulka s názvem '" + newTableName + "' již existuje.");
+            }
+            Boolean oldTableExists = jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?)",
+                    Boolean.class, oldTableName
+            );
+            if (Boolean.TRUE.equals(oldTableExists)) {
+                jdbc.execute("ALTER TABLE " + oldTableName + " RENAME TO " + newTableName);
+            }
+        }
+
+        jdbc.update(
+                "UPDATE meta_entities SET entity_name = ?, table_name = ?, display_name = ?, plural_name = ?, " +
+                        "description = ?, module_code = ?, updated_at = NOW() WHERE id = ?::uuid",
+                newEntityName, newTableName, displayName, pluralName, description,
+                systemEntity ? existing.get("moduleCode") : newEntityName, entityId
+        );
+
+        // Keep dependent metadata and RBAC module in sync when renaming a custom entity
+        if (!newEntityName.equals(oldEntityName)) {
+            jdbc.update("UPDATE meta_forms SET entity_name = ? WHERE entity_name = ?", newEntityName, oldEntityName);
+            jdbc.update("UPDATE meta_workflows SET entity_name = ? WHERE entity_name = ?", newEntityName, oldEntityName);
+            jdbc.update("UPDATE meta_reports SET entity_name = ? WHERE entity_name = ?", newEntityName, oldEntityName);
+            jdbc.update("UPDATE meta_screens SET entity_name = ? WHERE entity_name = ?", newEntityName, oldEntityName);
+            jdbc.update("UPDATE meta_versions SET artifact_key = ? WHERE artifact_type = 'ENTITY' AND artifact_key = ?",
+                    newEntityName, oldEntityName);
+            jdbc.update(
+                    "UPDATE app_modules SET code = ?, name = ?, description = ?, route = ?, entity_name = ? " +
+                            "WHERE entity_name = ? AND system_module = FALSE",
+                    newEntityName, pluralName, description, "/data/" + newEntityName, newEntityName, oldEntityName
+            );
+        } else if (!systemEntity) {
+            jdbc.update(
+                    "UPDATE app_modules SET name = ?, description = ? WHERE entity_name = ? AND system_module = FALSE",
+                    pluralName, description, oldEntityName
+            );
+        }
+
+        Map<String, Object> updated = getEntityBundle(newEntityName);
+        versions.createVersion("ENTITY", newEntityName, updated,
+                "Přejmenování/úprava entity " + oldEntityName + " → " + newEntityName, true);
+        audit.log("UPDATE_ENTITY", "meta_entities", entityId, Map.of(
+                "oldEntityName", oldEntityName, "newEntityName", newEntityName,
+                "oldTableName", oldTableName, "newTableName", newTableName,
+                "displayName", displayName
+        ));
+        return updated;
+    }
+
+    @Transactional
+    public Map<String, Object> deleteEntity(String entityName, boolean dropTable) {
+        Map<String, Object> existing = getEntityBundle(entityName);
+        if (Boolean.TRUE.equals(existing.get("systemEntity"))) {
+            throw ApiException.badRequest("Systémovou entitu nelze smazat.");
+        }
+        String entityId = String.valueOf(existing.get("id"));
+        String tableName = deployer.sanitizeIdent(String.valueOf(existing.get("tableName")), "tableName");
+
+        // Remove dependent metadata & custom RBAC module
+        jdbc.update("DELETE FROM meta_forms WHERE entity_name = ?", entityName);
+        jdbc.update("DELETE FROM meta_workflows WHERE entity_name = ?", entityName);
+        jdbc.update("DELETE FROM meta_reports WHERE entity_name = ?", entityName);
+        jdbc.update("DELETE FROM meta_screens WHERE entity_name = ?", entityName);
+        jdbc.update("DELETE FROM meta_versions WHERE artifact_type = 'ENTITY' AND artifact_key = ?", entityName);
+        jdbc.update("DELETE FROM app_modules WHERE entity_name = ? AND system_module = FALSE", entityName);
+        jdbc.update("DELETE FROM meta_entities WHERE id = ?::uuid", entityId);
+
+        String ddlNote = "Physical table preserved.";
+        if (dropTable) {
+            Boolean tableExists = jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?)",
+                    Boolean.class, tableName
+            );
+            if (Boolean.TRUE.equals(tableExists)) {
+                jdbc.execute("DROP TABLE IF EXISTS " + tableName);
+                ddlNote = "DROP TABLE IF EXISTS " + tableName;
+            }
+        }
+
+        versions.recordDeployment(
+                "DDL_SYNC", "SUCCESS",
+                "Smazána entita '" + entityName + "'",
+                ddlNote, null
+        );
+        audit.log("DELETE_ENTITY", "meta_entities", entityId, Map.of(
+                "entityName", entityName, "tableName", tableName, "dropTable", dropTable
+        ));
+        return Map.of("deleted", true, "entityName", entityName, "tableDropped", dropTable);
+    }
+
+    @Transactional
     public Map<String, Object> saveEntityField(String entityName, Map<String, Object> body) {
         Map<String, Object> entity = getEntityRow(entityName);
         String entityId = String.valueOf(entity.get("id"));

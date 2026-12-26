@@ -17,6 +17,12 @@ export class ApiService {
   createEntity(body: any): Promise<MetaEntityBundle> {
     return firstValueFrom(this.http.post<MetaEntityBundle>(`${API_BASE}/metadata/entities`, body));
   }
+  updateEntity(entityName: string, body: any): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.put<MetaEntityBundle>(`${API_BASE}/metadata/entities/${entityName}`, body));
+  }
+  deleteEntity(entityName: string, dropTable = false): Promise<any> {
+    return firstValueFrom(this.http.delete(`${API_BASE}/metadata/entities/${entityName}?dropTable=${dropTable}`));
+  }
   saveField(entityName: string, field: any): Promise<MetaEntityBundle> {
     return firstValueFrom(this.http.post<MetaEntityBundle>(`${API_BASE}/metadata/entities/${entityName}/fields`, field));
   }

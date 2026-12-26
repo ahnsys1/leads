@@ -38,6 +38,19 @@ public class MetadataController {
         return meta.createEntity(body);
     }
 
+    @PutMapping("/entities/{entityName}")
+    public Map<String, Object> updateEntity(@PathVariable String entityName, @RequestBody Map<String, Object> body) {
+        perms.require("schema_designer", PermissionService.Action.UPDATE);
+        return meta.updateEntity(entityName, body);
+    }
+
+    @DeleteMapping("/entities/{entityName}")
+    public Map<String, Object> deleteEntity(@PathVariable String entityName,
+                                            @RequestParam(defaultValue = "false") boolean dropTable) {
+        perms.require("schema_designer", PermissionService.Action.DELETE);
+        return meta.deleteEntity(entityName, dropTable);
+    }
+
     @PostMapping("/entities/{entityName}/fields")
     public Map<String, Object> saveField(@PathVariable String entityName, @RequestBody Map<String, Object> body) {
         perms.require("schema_designer", PermissionService.Action.UPDATE);

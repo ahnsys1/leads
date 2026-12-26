@@ -109,6 +109,10 @@ table.data-table th {
   font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap;
 }
 table.data-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table.data-table th.text-right,
+table.data-table td.text-right { text-align: right; }
+table.data-table th.text-center,
+table.data-table td.text-center { text-align: center; }
 table.data-table tr:hover td { background: #f8fafc; }
 
 .badge {

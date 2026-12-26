@@ -7,7 +7,6 @@ import {
   CdkDragHandle,
   CdkDragPlaceholder,
   CdkDropList,
-  CdkDropListGroup,
   moveItemInArray,
   transferArrayItem
 } from '@angular/cdk/drag-drop';
@@ -27,7 +26,6 @@ interface DesignerSection {
   imports: [
     CommonModule,
     FormsModule,
-    CdkDropListGroup,
     CdkDropList,
     CdkDrag,
     CdkDragHandle,
@@ -89,21 +87,23 @@ interface DesignerSection {
     </div>
 
     @if (!previewMode()) {
-      <div class="dnd-workspace mt-3" cdkDropListGroup>
+      <div class="dnd-workspace mt-3">
         <aside class="card palette">
           <div class="card-header">
             <h3>Paleta polí</h3>
-            <span class="badge">{{ availableFields().length }}</span>
+            <span class="badge">{{ availableFields.length }}</span>
           </div>
           <div class="muted small mb-2">Přetáhněte pole do libovolné sekce vpravo.</div>
 
           <div class="palette-list"
                cdkDropList
                id="palette-list"
-               [cdkDropListData]="availableFields()"
+               [cdkDropListData]="availableFields"
+               [cdkDropListConnectedTo]="sectionDropIds"
                [cdkDropListSortingDisabled]="true"
+               [cdkDropListEnterPredicate]="isFieldDrag"
                (cdkDropListDropped)="dropToPalette($event)">
-            @for (fn of availableFields(); track fn) {
+            @for (fn of availableFields; track fn) {
               <div class="drag-field palette-item" cdkDrag [cdkDragData]="fn">
                 <div class="drag-placeholder" *cdkDragPlaceholder></div>
                 <span class="drag-grip">⠿</span>
@@ -134,9 +134,10 @@ interface DesignerSection {
                cdkDropList
                id="sections-list"
                [cdkDropListData]="sections"
+               [cdkDropListEnterPredicate]="isSectionDrag"
                (cdkDropListDropped)="dropSection($event)">
-            @for (sec of sections; track $index; let i = $index) {
-              <div class="card sec-card" cdkDrag>
+            @for (sec of sections; track sec; let i = $index) {
+              <div class="card sec-card" cdkDrag [cdkDragData]="sec">
                 <div class="sec-placeholder" *cdkDragPlaceholder></div>
 
                 <div class="sec-head">
@@ -155,7 +156,9 @@ interface DesignerSection {
                      cdkDropList
                      [id]="'section-' + i"
                      [cdkDropListData]="sec.fields"
+                     [cdkDropListConnectedTo]="connectedToForSection(i)"
                      [cdkDropListOrientation]="'mixed'"
+                     [cdkDropListEnterPredicate]="isFieldDrag"
                      (cdkDropListDropped)="dropField($event)">
                   @for (fn of sec.fields; track fn) {
                     <div class="drag-field placed-item" cdkDrag [cdkDragData]="fn">
@@ -266,7 +269,8 @@ interface DesignerSection {
       display: grid; gap: 10px; min-height: 68px; padding: 10px;
       background: var(--surface-alt); border: 2px dashed var(--border-strong); border-radius: 8px;
     }
-    .sec-dropzone.cdk-drop-list-dragging { border-color: var(--primary); background: var(--primary-soft); }
+    .sec-dropzone.cdk-drop-list-dragging,
+    .sec-dropzone.cdk-drop-list-receiving { border-color: var(--primary); background: var(--primary-soft); }
     .empty-zone {
       padding: 18px 12px; text-align: center; font-size: 12px; color: var(--text-muted);
       border: 1px dashed var(--border-strong); border-radius: 8px; background: #f8fafc;
@@ -308,7 +312,8 @@ export class FormDesignerComponent implements OnInit {
   forms = signal<MetaForm[]>([]);
   entityFields = signal<MetaField[]>([]);
   validations = signal<MetaValidationRule[]>([]);
-  availableFields = signal<string[]>([]);
+  availableFields: string[] = [];
+  sectionDropIds: string[] = [];
   verRefresh = signal(0);
   previewMode = signal(false);
   error = signal('');
@@ -383,12 +388,18 @@ export class FormDesignerComponent implements OnInit {
     for (const sec of this.sections) {
       for (const fn of sec.fields) placed.add(fn);
     }
-    this.availableFields.set(
-      this.entityFields()
-        .map(f => f.fieldName)
-        .filter(fn => !placed.has(fn))
-    );
+    this.availableFields = this.entityFields()
+      .map(f => f.fieldName)
+      .filter(fn => !placed.has(fn));
+    this.sectionDropIds = this.sections.map((_, i) => `section-${i}`);
   }
+
+  connectedToForSection(index: number): string[] {
+    return ['palette-list', ...this.sectionDropIds.filter(id => id !== `section-${index}`)];
+  }
+
+  readonly isFieldDrag = (drag: CdkDrag): boolean => typeof drag.data === 'string';
+  readonly isSectionDrag = (drag: CdkDrag): boolean => typeof drag.data === 'object' && drag.data !== null;
 
   fieldMeta(fieldName: string): MetaField | undefined {
     return this.entityFields().find(f => f.fieldName === fieldName);
@@ -400,6 +411,7 @@ export class FormDesignerComponent implements OnInit {
 
   addSection(): void {
     this.sections.push({ title: 'Nová sekce', columns: 2, fields: [] });
+    this.recomputeAvailable();
   }
 
   removeSection(index: number): void {
@@ -415,6 +427,7 @@ export class FormDesignerComponent implements OnInit {
 
   dropSection(event: CdkDragDrop<DesignerSection[]>): void {
     moveItemInArray(this.sections, event.previousIndex, event.currentIndex);
+    this.recomputeAvailable();
   }
 
   dropField(event: CdkDragDrop<string[]>): void {
