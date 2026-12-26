@@ -1,0 +1,385 @@
+import { Component, OnInit, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
+import { MetaEntityBundle, MetaField, MetaForm, MetaValidationRule } from '../../core/models';
+
+@Component({
+  selector: 'app-entity-form',
+  standalone: true,
+  imports: [CommonModule, RouterModule, FormsModule],
+  template: `
+    <div class="page-header">
+      <div>
+        <h1>{{ isNew() ? 'Nový záznam: ' : 'Detail: ' }}{{ entity()?.displayName || entityName() }}</h1>
+        <div class="page-subtitle">
+          Formulář a validace generovány z metadat
+          @if (activeForm()) {
+            · Šablona: <strong>{{ activeForm()!.name }}</strong> (v{{ activeForm()!.currentVersion }})
+          }
+        </div>
+      </div>
+      <div class="toolbar">
+        <a [routerLink]="['/data', entityName()]" class="btn">← Zpět na seznam</a>
+        @if (!isNew() && entityName() === 'lead' && !model()['converted'] && auth.can('opportunities', 'create')) {
+          <button class="btn btn-success" (click)="convertLead()">Převést na Firmu + Kontakt + Příležitost</button>
+        }
+        @if (!isNew() && auth.can(entity()?.moduleCode, 'delete')) {
+          <button class="btn btn-danger" (click)="remove()">Smazat</button>
+        }
+      </div>
+    </div>
+
+    @if (error()) {
+      <div class="alert alert-error">{{ error() }}</div>
+    }
+    @if (message()) {
+      <div class="alert alert-success">{{ message() }}</div>
+    }
+
+    @if (entity()) {
+      <form (ngSubmit)="save()" novalidate>
+        @for (sec of sections(); track sec.title) {
+          <div class="card">
+            <h3 class="mb-2">{{ sec.title }}</h3>
+            <div class="form-grid" [ngClass]="'cols-' + (sec.columns || 2)">
+              @for (fn of sec.fields; track fn) {
+                @if (fieldMeta(fn); as f) {
+                  <div class="field">
+                    <label>
+                      {{ f.displayName }}
+                      @if (isRequired(fn)) { <span class="req-star">*</span> }
+                    </label>
+
+                    @if (f.dataType === 'TEXT') {
+                      <textarea rows="3"
+                                [name]="fn"
+                                [disabled]="f.readOnly || !canEdit()"
+                                [class.invalid]="!!fieldErrors()[fn]"
+                                [(ngModel)]="model()[fn]"></textarea>
+                    } @else if (f.dataType === 'BOOLEAN') {
+                      <label class="checkbox-row">
+                        <input type="checkbox"
+                               [name]="fn"
+                               [disabled]="f.readOnly || !canEdit()"
+                               [(ngModel)]="model()[fn]" />
+                        <span>{{ model()[fn] ? 'Ano' : 'Ne' }}</span>
+                      </label>
+                    } @else if (f.dataType === 'ENUM') {
+                      <select [name]="fn"
+                              [disabled]="f.readOnly || !canEdit()"
+                              [class.invalid]="!!fieldErrors()[fn]"
+                              [(ngModel)]="model()[fn]">
+                        <option value="">-- vyberte --</option>
+                        @for (opt of (f.enumOptions || []); track opt) {
+                          <option [value]="opt">{{ opt }}</option>
+                        }
+                      </select>
+                    } @else if (f.dataType === 'UUID_REF') {
+                      <select [name]="fn"
+                              [disabled]="f.readOnly || !canEdit()"
+                              [class.invalid]="!!fieldErrors()[fn]"
+                              [(ngModel)]="model()[fn]">
+                        <option value="">-- bez vazby --</option>
+                        @for (opt of lookups()[fn] || []; track opt.value) {
+                          <option [value]="opt.value">{{ opt.label }}</option>
+                        }
+                      </select>
+                    } @else {
+                      <input [type]="inputType(f.dataType)"
+                             [name]="fn"
+                             [disabled]="f.readOnly || !canEdit()"
+                             [class.invalid]="!!fieldErrors()[fn]"
+                             [(ngModel)]="model()[fn]" />
+                    }
+
+                    @if (fieldErrors()[fn]) {
+                      <div class="field-error">{{ fieldErrors()[fn] }}</div>
+                    }
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        }
+
+        @if (canEdit()) {
+          <div class="toolbar mt-3">
+            <button type="submit" class="btn btn-primary" [disabled]="saving()">
+              {{ saving() ? 'Ukládám…' : 'Uložit záznam' }}
+            </button>
+            <a [routerLink]="['/data', entityName()]" class="btn">Zrušit</a>
+          </div>
+        }
+      </form>
+
+      @if (!isNew() && relatedTabs().length > 0) {
+        <div class="card mt-3">
+          <div class="tabs">
+            @for (tab of relatedTabs(); track tab.entityName + tab.relationField; let i = $index) {
+              <button type="button" class="tab-btn" [class.active]="activeTab() === i" (click)="selectTab(i)">
+                {{ tab.label }} ({{ relatedRows()[i]?.length || 0 }})
+              </button>
+            }
+          </div>
+          @if (relatedTabs()[activeTab()]; as tab) {
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>ID</th><th>Název / Předmět</th><th>Stav</th><th>Datum</th></tr>
+                </thead>
+                <tbody>
+                  @for (r of relatedRows()[activeTab()] || []; track r.id) {
+                    <tr>
+                      <td class="mono">{{ (r.id + '').slice(0, 8) }}…</td>
+                      <td>
+                        <a [routerLink]="['/data', tab.entityName, r.id]">
+                          <strong>{{ r.subject || r.name || r.full_name || r.title || r.id }}</strong>
+                        </a>
+                      </td>
+                      <td><span class="badge">{{ r.status || r.stage_code || '—' }}</span></td>
+                      <td class="muted">{{ r.due_date || r.expected_close || (r.created_at | date:'dd.MM.yyyy') }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="4" class="muted">Žádné navázané záznamy.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      }
+    }
+  `,
+  styles: [`
+    .checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; padding-top: 6px; cursor: pointer; }
+    .checkbox-row input { width: auto; }
+  `]
+})
+export class EntityFormComponent implements OnInit {
+  entityName = signal('');
+  recordId = signal('new');
+  isNew = signal(true);
+  entity = signal<MetaEntityBundle | null>(null);
+  activeForm = signal<MetaForm | null>(null);
+  model = signal<Record<string, any>>({});
+  fieldErrors = signal<Record<string, string>>({});
+  lookups = signal<Record<string, Array<{ value: string; label: string }>>>({});
+  relatedTabs = signal<Array<{ entityName: string; relationField: string; label: string }>>([]);
+  relatedRows = signal<Record<number, any[]>>({});
+  activeTab = signal(0);
+  saving = signal(false);
+  error = signal('');
+  message = signal('');
+
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private api: ApiService,
+    public auth: AuthService
+  ) {}
+
+  ngOnInit(): void {
+    this.route.paramMap.subscribe(async params => {
+      const name = params.get('entityName') ?? 'lead';
+      const id = params.get('id') ?? 'new';
+      this.entityName.set(name);
+      this.recordId.set(id);
+      this.isNew.set(id === 'new');
+      this.fieldErrors.set({});
+      this.error.set('');
+      this.message.set('');
+      await this.loadAll(name, id);
+    });
+  }
+
+  private async loadAll(name: string, id: string): Promise<void> {
+    try {
+      const meta = await this.api.getEntity(name);
+      this.entity.set(meta);
+      const defForm = meta.forms?.find(f => f.isDefault) ?? meta.forms?.[0] ?? null;
+      this.activeForm.set(defForm);
+      this.relatedTabs.set(defForm?.layout?.relatedTabs ?? []);
+
+      // Load FK lookup dropdowns from metadata relations
+      const lookupMap: Record<string, Array<{ value: string; label: string }>> = {};
+      for (const rel of meta.relations) {
+        if (rel.sourceEntityName === name && rel.targetEntityName) {
+          lookupMap[rel.sourceColumn] = await this.api.lookup(rel.targetEntityName);
+        }
+      }
+      this.lookups.set(lookupMap);
+
+      if (id === 'new') {
+        const defaults: Record<string, any> = {};
+        for (const f of meta.fields) {
+          if (f.defaultValue !== null && f.defaultValue !== undefined && f.defaultValue !== '') {
+            defaults[f.fieldName] = f.dataType === 'BOOLEAN' ? f.defaultValue === 'true' : f.defaultValue;
+          } else if (f.dataType === 'BOOLEAN') {
+            defaults[f.fieldName] = false;
+          } else {
+            defaults[f.fieldName] = '';
+          }
+        }
+        this.model.set(defaults);
+      } else {
+        const rec = await this.api.getRecord(name, id);
+        this.model.set({ ...rec });
+        await this.loadRelatedTabs(id);
+      }
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Nepodařilo se načíst formulář.');
+    }
+  }
+
+  private async loadRelatedTabs(id: string): Promise<void> {
+    const tabs = this.relatedTabs();
+    const map: Record<number, any[]> = {};
+    for (let i = 0; i < tabs.length; i++) {
+      const t = tabs[i];
+      try {
+        const res = await this.api.listData(t.entityName, {
+          size: 50,
+          filters: { [t.relationField]: id }
+        });
+        map[i] = res.content;
+      } catch {
+        map[i] = [];
+      }
+    }
+    this.relatedRows.set(map);
+  }
+
+  selectTab(i: number): void {
+    this.activeTab.set(i);
+  }
+
+  sections(): Array<{ title: string; columns?: number; fields: string[] }> {
+    const f = this.activeForm();
+    if (f?.layout?.sections?.length) return f.layout.sections;
+    const fields = (this.entity()?.fields ?? []).filter(x => x.formVisible).map(x => x.fieldName);
+    return [{ title: 'Údaje záznamu', columns: 2, fields }];
+  }
+
+  fieldMeta(fieldName: string): MetaField | undefined {
+    return this.entity()?.fields.find(f => f.fieldName === fieldName);
+  }
+
+  isRequired(fieldName: string): boolean {
+    return (this.entity()?.validations ?? []).some(r => r.active && r.fieldName === fieldName && r.ruleType === 'REQUIRED');
+  }
+
+  canEdit(): boolean {
+    return this.isNew()
+      ? this.auth.can(this.entity()?.moduleCode, 'create')
+      : this.auth.can(this.entity()?.moduleCode, 'update');
+  }
+
+  inputType(dataType: string): string {
+    switch (dataType) {
+      case 'INTEGER':
+      case 'DECIMAL': return 'number';
+      case 'DATE': return 'date';
+      case 'EMAIL': return 'email';
+      case 'URL': return 'url';
+      default: return 'text';
+    }
+  }
+
+  /** Client-side validation generated strictly from meta_validation_rules */
+  private validateClient(): boolean {
+    const rules: MetaValidationRule[] = this.entity()?.validations ?? [];
+    const data = this.model();
+    const errs: Record<string, string> = {};
+    const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+    for (const r of rules) {
+      if (!r.active) continue;
+      const raw = data[r.fieldName];
+      const str = raw !== null && raw !== undefined ? String(raw).trim() : '';
+      switch (r.ruleType) {
+        case 'REQUIRED':
+          if (!str) errs[r.fieldName] ??= r.errorMessage;
+          break;
+        case 'MIN_LENGTH':
+          if (str && r.ruleValue && str.length < Number(r.ruleValue)) errs[r.fieldName] ??= r.errorMessage;
+          break;
+        case 'MAX_LENGTH':
+          if (str && r.ruleValue && str.length > Number(r.ruleValue)) errs[r.fieldName] ??= r.errorMessage;
+          break;
+        case 'MIN':
+          if (str && r.ruleValue && Number(str) < Number(r.ruleValue)) errs[r.fieldName] ??= r.errorMessage;
+          break;
+        case 'MAX':
+          if (str && r.ruleValue && Number(str) > Number(r.ruleValue)) errs[r.fieldName] ??= r.errorMessage;
+          break;
+        case 'EMAIL':
+          if (str && !emailRe.test(str)) errs[r.fieldName] ??= r.errorMessage;
+          break;
+        case 'REGEX':
+          if (str && r.ruleValue && !new RegExp(r.ruleValue).test(str)) errs[r.fieldName] ??= r.errorMessage;
+          break;
+      }
+    }
+    this.fieldErrors.set(errs);
+    return Object.keys(errs).length === 0;
+  }
+
+  async save(): Promise<void> {
+    this.error.set('');
+    this.message.set('');
+    if (!this.validateClient()) {
+      this.error.set('Opravte prosím zvýrazněná pole podle validačních pravidel.');
+      return;
+    }
+
+    this.saving.set(true);
+    try {
+      const payload: Record<string, any> = {};
+      for (const f of this.entity()?.fields ?? []) {
+        if (f.readOnly) continue;
+        payload[f.fieldName] = this.model()[f.fieldName];
+      }
+      if (this.isNew()) {
+        const created = await this.api.createRecord(this.entityName(), payload);
+        this.message.set('Záznam byl vytvořen.');
+        this.router.navigate(['/data', this.entityName(), created.id]);
+      } else {
+        const updated = await this.api.updateRecord(this.entityName(), this.recordId(), payload);
+        this.model.set({ ...updated });
+        this.message.set('Změny byly uloženy.');
+      }
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Uložení selhalo.');
+      if (e?.error?.fieldErrors) {
+        this.fieldErrors.set(e.error.fieldErrors);
+      }
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async convertLead(): Promise<void> {
+    if (!confirm('Převést lead na novou Firmu, Kontakt a Příležitost?')) return;
+    this.error.set('');
+    try {
+      const res = await this.api.convertLead(this.recordId(), this.model()['title']);
+      this.message.set(`Lead převeden! Vytvořena příležitost „${res.opportunityName}“.`);
+      this.router.navigate(['/data/opportunity', res.opportunityId]);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Konverze leadu selhala.');
+    }
+  }
+
+  async remove(): Promise<void> {
+    if (!confirm('Opravdu smazat tento záznam?')) return;
+    try {
+      await this.api.deleteRecord(this.entityName(), this.recordId());
+      this.router.navigate(['/data', this.entityName()]);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Smazání selhalo.');
+    }
+  }
+}

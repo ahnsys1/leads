@@ -1,0 +1,5 @@
+Demo účty: 
+admin / admin123, 
+manager / manager123, 
+sales / sales123, 
+analyst / analyst123

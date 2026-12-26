@@ -1,0 +1,270 @@
+import { Component, OnInit, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ApiService } from '../../../core/api.service';
+import { MetaEntityBundle } from '../../../core/models';
+import { VersionHistoryComponent } from '../../../shared/version-history.component';
+
+@Component({
+  selector: 'app-workflow-designer',
+  standalone: true,
+  imports: [CommonModule, FormsModule, VersionHistoryComponent],
+  template: `
+    <div class="page-header">
+      <div>
+        <h1>Workflow Designer</h1>
+        <div class="page-subtitle">Automatizační pravidla (Trigger → Podmínky → Akce) ukládaná do PostgreSQL s verzováním a logem běhů.</div>
+      </div>
+      <div class="toolbar">
+        <button class="btn" (click)="newWorkflow()">+ Nové workflow</button>
+        <button class="btn" (click)="save(false)">Uložit DRAFT</button>
+        <button class="btn btn-primary" (click)="save(true)">Publikovat workflow</button>
+      </div>
+    </div>
+
+    @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
+    @if (message()) { <div class="alert alert-success">{{ message() }}</div> }
+
+    <div class="designer-grid">
+      <div class="card list-panel">
+        <h3 class="mb-2">Workflow v DB</h3>
+        @for (wf of workflows(); track wf.workflowCode) {
+          <button class="item-btn" [class.active]="workflowCode === wf.workflowCode" (click)="select(wf)">
+            <div class="flex justify-between items-center">
+              <strong>{{ wf.name }}</strong>
+              <span class="badge" [class.badge-green]="wf.active">{{ wf.active ? 'ON' : 'OFF' }}</span>
+            </div>
+            <div class="mono muted">{{ wf.entityName }} · {{ wf.triggerEvent }} · v{{ wf.currentVersion }}</div>
+          </button>
+        }
+      </div>
+
+      <div>
+        <div class="card">
+          <div class="form-grid cols-4">
+            <div class="field"><label>Kód workflow</label><input [(ngModel)]="workflowCode" placeholder="wf_my_rule" /></div>
+            <div class="field"><label>Název</label><input [(ngModel)]="name" /></div>
+            <div class="field">
+              <label>Entita</label>
+              <select [(ngModel)]="entityName">
+                @for (e of entities(); track e.entityName) {
+                  <option [value]="e.entityName">{{ e.displayName }} ({{ e.entityName }})</option>
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label>Trigger</label>
+              <select [(ngModel)]="triggerEvent">
+                <option value="ON_CREATE">ON_CREATE</option>
+                <option value="ON_UPDATE">ON_UPDATE</option>
+                <option value="ON_STAGE_CHANGE">ON_STAGE_CHANGE</option>
+                <option value="ON_CONVERT">ON_CONVERT</option>
+                <option value="ON_DELETE">ON_DELETE</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid cols-2 mt-2">
+            <div class="field"><label>Popis</label><input [(ngModel)]="description" /></div>
+            <div class="field" style="justify-content:flex-end">
+              <label class="inline-chk"><input type="checkbox" [(ngModel)]="active" /> Aktivní</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>1. Podmínky (AND)</h3>
+            <button class="btn btn-sm" (click)="conditions.push({field:'',operator:'EQUALS',value:''})">+ Přidat podmínku</button>
+          </div>
+          @for (c of conditions; track $index; let i = $index) {
+            <div class="form-grid cols-4 mb-2">
+              <div class="field"><input [(ngModel)]="c.field" placeholder="Pole (např. score)" /></div>
+              <div class="field">
+                <select [(ngModel)]="c.operator">
+                  <option value="EQUALS">EQUALS (=)</option>
+                  <option value="NOT_EQUALS">NOT_EQUALS (!=)</option>
+                  <option value="CONTAINS">CONTAINS</option>
+                  <option value="GTE">GTE (>=)</option>
+                  <option value="GT">GT (>)</option>
+                  <option value="LTE">LTE (<=)</option>
+                  <option value="LT">LT (<)</option>
+                  <option value="IS_EMPTY">IS_EMPTY</option>
+                  <option value="NOT_EMPTY">NOT_EMPTY</option>
+                </select>
+              </div>
+              <div class="field"><input [(ngModel)]="c.value" placeholder="Hodnota" /></div>
+              <div><button class="btn btn-sm btn-danger" (click)="conditions.splice(i, 1)">Odebrat</button></div>
+            </div>
+          } @empty {
+            <div class="muted">Bez podmínek — spustí se vždy při triggeru.</div>
+          }
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>2. Akce</h3>
+            <button class="btn btn-sm" (click)="actions.push({type:'CREATE_ACTIVITY',subject:'Úkol: {{title}}',activityType:'TASK',status:'PLANNED',daysOffset:1})">+ Přidat akci</button>
+          </div>
+          @for (a of actions; track $index; let i = $index) {
+            <div class="action-box">
+              <div class="form-grid cols-3">
+                <div class="field">
+                  <label>Typ akce</label>
+                  <select [(ngModel)]="a.type">
+                    <option value="SET_FIELD">SET_FIELD</option>
+                    <option value="CREATE_ACTIVITY">CREATE_ACTIVITY</option>
+                    <option value="LOG_EVENT">LOG_EVENT</option>
+                  </select>
+                </div>
+                @if (a.type === 'SET_FIELD') {
+                  <div class="field"><label>Pole</label><input [(ngModel)]="a.field" placeholder="status" /></div>
+                  <div class="field"><label>Nová hodnota</label><input [(ngModel)]="a.value" placeholder="QUALIFIED" /></div>
+                } @else if (a.type === 'CREATE_ACTIVITY') {
+                  <div class="field"><label>Předmět (šablona)</label><input [(ngModel)]="a.subject" [placeholder]="subjectHint" /></div>
+                  <div class="field"><label>Počet dní</label><input type="number" [(ngModel)]="a.daysOffset" /></div>
+                } @else {
+                  <div class="field"><label>Zpráva</label><input [(ngModel)]="a.message" /></div>
+                  <div></div>
+                }
+              </div>
+              <button class="btn btn-sm btn-danger mt-2" (click)="actions.splice(i, 1)">Odebrat akci</button>
+            </div>
+          }
+        </div>
+
+        @if (workflowCode) {
+          <div class="mt-2">
+            <app-version-history
+              artifactType="WORKFLOW"
+              [artifactKey]="workflowCode"
+              [refreshToken]="verRefresh()"
+              (applied)="loadAll()">
+            </app-version-history>
+          </div>
+        }
+
+        <div class="card mt-2">
+          <div class="card-header">
+            <h3>Poslední běhy workflow</h3>
+            <button class="btn btn-sm" (click)="loadExecutions()">Obnovit</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Workflow</th><th>Entita</th><th>Trigger</th><th>Stav</th><th>Výsledek</th><th>Čas</th></tr></thead>
+              <tbody>
+                @for (ex of executions(); track ex.id) {
+                  <tr>
+                    <td class="mono">{{ ex.workflowCode }}</td>
+                    <td>{{ ex.entityName }}</td>
+                    <td><span class="badge">{{ ex.triggerEvent }}</span></td>
+                    <td><span class="badge" [class.badge-green]="ex.status === 'SUCCESS'" [class.badge-red]="ex.status === 'FAILED'">{{ ex.status }}</span></td>
+                    <td>{{ ex.message }}</td>
+                    <td class="muted">{{ ex.executedAt | date:'dd.MM HH:mm:ss' }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="6" class="muted">Zatím žádný záznam spuštění.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  `,
+  styles: [`
+    .designer-grid { display: grid; grid-template-columns: 270px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .designer-grid { grid-template-columns: 1fr; } }
+    .list-panel { padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .item-btn {
+      text-align: left; padding: 10px 12px; border-radius: 7px; border: 1px solid var(--border);
+      background: #fff; cursor: pointer;
+    }
+    .item-btn.active { border-color: var(--primary); background: var(--primary-soft); }
+    .action-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .inline-chk { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+    .inline-chk input { width: auto; }
+  `]
+})
+export class WorkflowDesignerComponent implements OnInit {
+  entities = signal<MetaEntityBundle[]>([]);
+  workflows = signal<any[]>([]);
+  executions = signal<any[]>([]);
+  verRefresh = signal(0);
+  error = signal('');
+  message = signal('');
+
+  workflowCode = '';
+  name = '';
+  description = '';
+  entityName = 'lead';
+  triggerEvent = 'ON_CREATE';
+  active = true;
+  subjectHint = 'Follow-up: {{title}}';
+  conditions: any[] = [];
+  actions: any[] = [];
+
+  constructor(private api: ApiService) {}
+
+  async ngOnInit(): Promise<void> {
+    await this.loadAll();
+    await this.loadExecutions();
+  }
+
+  async loadAll(): Promise<void> {
+    const [ents, wfs] = await Promise.all([this.api.listEntities(), this.api.listWorkflows()]);
+    this.entities.set(ents);
+    this.workflows.set(wfs);
+    if (wfs.length) {
+      const cur = wfs.find(w => w.workflowCode === this.workflowCode) ?? wfs[0];
+      this.select(cur);
+    }
+  }
+
+  async loadExecutions(): Promise<void> {
+    this.executions.set(await this.api.listWorkflowExecutions(30));
+  }
+
+  select(wf: any): void {
+    this.workflowCode = wf.workflowCode;
+    this.name = wf.name;
+    this.description = wf.description ?? '';
+    this.entityName = wf.entityName;
+    this.triggerEvent = wf.triggerEvent;
+    this.active = !!wf.active;
+    this.conditions = (wf.conditions ?? []).map((c: any) => ({ ...c }));
+    this.actions = (wf.actions ?? []).map((a: any) => ({ ...a }));
+    this.verRefresh.update(v => v + 1);
+  }
+
+  newWorkflow(): void {
+    this.workflowCode = 'wf_custom_' + Math.floor(Math.random() * 1000);
+    this.name = 'Nové workflow pravidlo';
+    this.description = '';
+    this.entityName = 'lead';
+    this.triggerEvent = 'ON_CREATE';
+    this.active = true;
+    this.conditions = [];
+    this.actions = [];
+  }
+
+  async save(publish: boolean): Promise<void> {
+    this.error.set('');
+    this.message.set('');
+    try {
+      const res = await this.api.saveWorkflow({
+        workflowCode: this.workflowCode,
+        name: this.name,
+        description: this.description,
+        entityName: this.entityName,
+        triggerEvent: this.triggerEvent,
+        active: this.active,
+        conditions: this.conditions,
+        actions: this.actions
+      }, publish);
+      this.message.set(`Workflow uloženo jako verze v${res.version.versionNumber} (${res.version.status}).`);
+      await this.loadAll();
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Uložení workflow selhalo.');
+    }
+  }
+}

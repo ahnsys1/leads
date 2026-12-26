@@ -1,0 +1,187 @@
+import { Injectable } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
+import { API_BASE } from './auth.service';
+import { MetaEntityBundle, MetaForm, MetaVersion, PagedResponse } from './models';
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  constructor(private http: HttpClient) {}
+
+  listEntities(): Promise<MetaEntityBundle[]> {
+    return firstValueFrom(this.http.get<MetaEntityBundle[]>(`${API_BASE}/metadata/entities`));
+  }
+  getEntity(entityName: string): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.get<MetaEntityBundle>(`${API_BASE}/metadata/entities/${entityName}`));
+  }
+  createEntity(body: any): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.post<MetaEntityBundle>(`${API_BASE}/metadata/entities`, body));
+  }
+  saveField(entityName: string, field: any): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.post<MetaEntityBundle>(`${API_BASE}/metadata/entities/${entityName}/fields`, field));
+  }
+  deleteField(entityName: string, fieldId: string): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.delete<MetaEntityBundle>(`${API_BASE}/metadata/entities/${entityName}/fields/${fieldId}`));
+  }
+  createRelation(body: any): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.post<MetaEntityBundle>(`${API_BASE}/metadata/relations`, body));
+  }
+  saveValidation(entityName: string, rule: any): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.post<MetaEntityBundle>(`${API_BASE}/metadata/entities/${entityName}/validations`, rule));
+  }
+  deleteValidation(entityName: string, ruleId: string): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.delete<MetaEntityBundle>(`${API_BASE}/metadata/entities/${entityName}/validations/${ruleId}`));
+  }
+  deployEntity(entityName: string, summary?: string): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/metadata/entities/${entityName}/deploy`, { summary }));
+  }
+
+  listForms(entityName?: string): Promise<MetaForm[]> {
+    const params = entityName ? new HttpParams().set('entityName', entityName) : undefined;
+    return firstValueFrom(this.http.get<MetaForm[]>(`${API_BASE}/metadata/forms`, { params }));
+  }
+  saveForm(body: any, publish = true): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/metadata/forms?publish=${publish}`, body));
+  }
+
+  listWorkflows(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/metadata/workflows`));
+  }
+  saveWorkflow(body: any, publish = true): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/metadata/workflows?publish=${publish}`, body));
+  }
+  listWorkflowExecutions(limit = 50): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/workflows/executions?limit=${limit}`));
+  }
+
+  dashboard(): Promise<any> {
+    return firstValueFrom(this.http.get(`${API_BASE}/reports/dashboard`));
+  }
+  listReports(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/metadata/reports`));
+  }
+  saveReport(body: any, publish = true): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/metadata/reports?publish=${publish}`, body));
+  }
+  runReport(reportCode: string): Promise<any> {
+    return firstValueFrom(this.http.get(`${API_BASE}/reports/run/${reportCode}`));
+  }
+
+  // Screens (Customizable UI)
+  listScreens(screenType?: string): Promise<any[]> {
+    const params = screenType ? new HttpParams().set('screenType', screenType) : undefined;
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/metadata/screens`, { params }));
+  }
+  getScreen(screenCode: string): Promise<any> {
+    return firstValueFrom(this.http.get(`${API_BASE}/metadata/screens/${screenCode}`));
+  }
+  saveScreen(body: any, publish = true): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/metadata/screens?publish=${publish}`, body));
+  }
+
+  // Localization (i18n)
+  listLanguages(includeInactive = true): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/i18n/languages?includeInactive=${includeInactive}`));
+  }
+  saveLanguage(body: any): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/i18n/languages`, body));
+  }
+  listTranslations(opts: { lang?: string; category?: string; search?: string } = {}): Promise<any[]> {
+    let params = new HttpParams();
+    if (opts.lang) params = params.set('lang', opts.lang);
+    if (opts.category) params = params.set('category', opts.category);
+    if (opts.search) params = params.set('search', opts.search);
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/i18n/translations`, { params }));
+  }
+  upsertTranslation(body: any): Promise<any> {
+    return firstValueFrom(this.http.put(`${API_BASE}/i18n/translations`, body));
+  }
+  deleteTranslation(id: string): Promise<any> {
+    return firstValueFrom(this.http.delete(`${API_BASE}/i18n/translations/${id}`));
+  }
+
+  listData(entityName: string, opts: { page?: number; size?: number; search?: string; sortBy?: string; sortDir?: string; filters?: Record<string, string> } = {}): Promise<PagedResponse> {
+    let params = new HttpParams()
+      .set('page', String(opts.page ?? 0))
+      .set('size', String(opts.size ?? 50))
+      .set('sortDir', opts.sortDir ?? 'desc');
+    if (opts.search) params = params.set('search', opts.search);
+    if (opts.sortBy) params = params.set('sortBy', opts.sortBy);
+    if (opts.filters) {
+      for (const [k, v] of Object.entries(opts.filters)) {
+        if (v) params = params.set(`filter.${k}`, v);
+      }
+    }
+    return firstValueFrom(this.http.get<PagedResponse>(`${API_BASE}/data/${entityName}`, { params }));
+  }
+  getRecord(entityName: string, id: string): Promise<any> {
+    return firstValueFrom(this.http.get(`${API_BASE}/data/${entityName}/${id}`));
+  }
+  createRecord(entityName: string, body: any): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/data/${entityName}`, body));
+  }
+  updateRecord(entityName: string, id: string, body: any): Promise<any> {
+    return firstValueFrom(this.http.put(`${API_BASE}/data/${entityName}/${id}`, body));
+  }
+  deleteRecord(entityName: string, id: string): Promise<any> {
+    return firstValueFrom(this.http.delete(`${API_BASE}/data/${entityName}/${id}`));
+  }
+  lookup(entityName: string): Promise<Array<{ value: string; label: string }>> {
+    return firstValueFrom(this.http.get<Array<{ value: string; label: string }>>(`${API_BASE}/data/${entityName}/lookup`));
+  }
+  convertLead(leadId: string, opportunityName?: string): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/leads/${leadId}/convert`, { opportunityName }));
+  }
+
+  listVersions(artifactType: string, artifactKey?: string): Promise<MetaVersion[]> {
+    let params = new HttpParams().set('artifactType', artifactType);
+    if (artifactKey) params = params.set('artifactKey', artifactKey);
+    return firstValueFrom(this.http.get<MetaVersion[]>(`${API_BASE}/metadata/versions`, { params }));
+  }
+  applyVersion(versionId: string): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/metadata/versions/${versionId}/apply`, {}));
+  }
+  listDeployments(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/metadata/deployments`));
+  }
+  exportBundle(): Promise<any> {
+    return firstValueFrom(this.http.get(`${API_BASE}/metadata/bundle/export`));
+  }
+  importBundle(bundle: any): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/metadata/bundle/import`, bundle));
+  }
+
+  listRoles(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/rbac/roles`));
+  }
+  createRole(body: any): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/rbac/roles`, body));
+  }
+  deleteRole(roleId: string): Promise<any> {
+    return firstValueFrom(this.http.delete(`${API_BASE}/rbac/roles/${roleId}`));
+  }
+  listModules(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/rbac/modules`));
+  }
+  createModule(body: any): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/rbac/modules`, body));
+  }
+  deleteModule(moduleId: string): Promise<any> {
+    return firstValueFrom(this.http.delete(`${API_BASE}/rbac/modules/${moduleId}`));
+  }
+  getRolePermissions(roleId: string): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/rbac/roles/${roleId}/permissions`));
+  }
+  saveRolePermissions(roleId: string, items: any[]): Promise<any> {
+    return firstValueFrom(this.http.put(`${API_BASE}/rbac/roles/${roleId}/permissions`, items));
+  }
+  listUsers(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/rbac/users`));
+  }
+  createUser(body: any): Promise<any> {
+    return firstValueFrom(this.http.post(`${API_BASE}/rbac/users`, body));
+  }
+  updateUserRoles(userId: string, roles: string[]): Promise<any> {
+    return firstValueFrom(this.http.put(`${API_BASE}/rbac/users/${userId}/roles`, { roles }));
+  }
+}

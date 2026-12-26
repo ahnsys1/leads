@@ -1,0 +1,409 @@
+import { Component, OnInit, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ApiService } from '../../../core/api.service';
+import { AuthService } from '../../../core/auth.service';
+import { MetaEntityBundle } from '../../../core/models';
+import { VersionHistoryComponent } from '../../../shared/version-history.component';
+
+@Component({
+  selector: 'app-schema-designer',
+  standalone: true,
+  imports: [CommonModule, FormsModule, VersionHistoryComponent],
+  template: `
+    <div class="page-header">
+      <div>
+        <h1>Schema Designer (DB & Metadata)</h1>
+        <div class="page-subtitle">Navrhujte tabulky, sloupce, vazby a validační pravidla. Nasazení provede bezpečný PostgreSQL DDL a uloží verzi.</div>
+      </div>
+      <div class="toolbar">
+        <button class="btn" (click)="showNewEntity.set(!showNewEntity())">+ Nová tabulka / entita</button>
+        @if (selected()) {
+          <button class="btn btn-primary" (click)="deploy()">Nasadit do PostgreSQL (DDL + Verze)</button>
+        }
+      </div>
+    </div>
+
+    @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
+    @if (message()) { <div class="alert alert-success">{{ message() }}</div> }
+
+    @if (showNewEntity()) {
+      <div class="card mb-2">
+        <h3 class="mb-2">Nová vlastní tabulka / entita</h3>
+        <div class="form-grid cols-4">
+          <div class="field">
+            <label>Kód entity (např. contract)</label>
+            <input [(ngModel)]="newEntity.entityName" placeholder="contract" />
+          </div>
+          <div class="field">
+            <label>Název tabulky (DB)</label>
+            <input [(ngModel)]="newEntity.tableName" placeholder="contracts" />
+          </div>
+          <div class="field">
+            <label>Zobrazovaný název</label>
+            <input [(ngModel)]="newEntity.displayName" placeholder="Smlouva" />
+          </div>
+          <div class="field">
+            <label>Množné číslo</label>
+            <input [(ngModel)]="newEntity.pluralName" placeholder="Smlouvy" />
+          </div>
+        </div>
+        <div class="toolbar mt-2">
+          <button class="btn btn-primary btn-sm" (click)="createEntity()">Vytvořit entitu + RBAC modul</button>
+          <button class="btn btn-sm" (click)="showNewEntity.set(false)">Zrušit</button>
+        </div>
+      </div>
+    }
+
+    <div class="designer-grid">
+      <div class="card entity-list">
+        <h3 class="mb-2">Registrované tabulky</h3>
+        @for (e of entities(); track e.entityName) {
+          <button class="ent-btn" [class.active]="selected()?.entityName === e.entityName" (click)="select(e.entityName)">
+            <div>
+              <strong>{{ e.displayName }}</strong>
+              <div class="mono muted">{{ e.tableName }} · v{{ e.currentVersion }}</div>
+            </div>
+            <span class="badge" [class.badge-green]="e.deployed" [class.badge-amber]="!e.deployed">
+              {{ e.deployed ? 'DB' : 'DRAFT' }}
+            </span>
+          </button>
+        }
+      </div>
+
+      <div>
+        @if (selected(); as ent) {
+          <div class="card">
+            <div class="tabs">
+              <button class="tab-btn" [class.active]="tab() === 'fields'" (click)="tab.set('fields')">Sloupce ({{ ent.fields.length }})</button>
+              <button class="tab-btn" [class.active]="tab() === 'relations'" (click)="tab.set('relations')">Vazby ({{ ent.relations.length }})</button>
+              <button class="tab-btn" [class.active]="tab() === 'validations'" (click)="tab.set('validations')">Validační pravidla ({{ ent.validations.length }})</button>
+              <button class="tab-btn" [class.active]="tab() === 'versions'" (click)="tab.set('versions')">Verze & Rollback</button>
+            </div>
+
+            @if (tab() === 'fields') {
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>Pole</th><th>Typ</th><th>Popisek</th><th>Null</th><th>Index</th><th>Seznam</th><th class="text-right">Akce</th></tr>
+                  </thead>
+                  <tbody>
+                    @for (f of ent.fields; track f.id) {
+                      <tr>
+                        <td class="mono">{{ f.fieldName }}</td>
+                        <td><span class="badge badge-blue">{{ f.dataType }}</span></td>
+                        <td>{{ f.displayName }}</td>
+                        <td>{{ f.nullable ? 'Ano' : 'Ne' }}</td>
+                        <td>{{ f.indexed ? 'Ano' : '—' }}</td>
+                        <td>{{ f.listVisible ? 'Ano' : '—' }}</td>
+                        <td class="text-right">
+                          <button class="btn btn-sm btn-danger" (click)="deleteField(f.id!)">Odebrat</button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="add-box mt-3">
+                <h4 class="mb-2">Přidat / upravit sloupec</h4>
+                <div class="form-grid cols-4">
+                  <div class="field"><label>Název pole</label><input [(ngModel)]="newField.fieldName" placeholder="priority" /></div>
+                  <div class="field"><label>Popisek</label><input [(ngModel)]="newField.displayName" placeholder="Priorita" /></div>
+                  <div class="field">
+                    <label>Datový typ</label>
+                    <select [(ngModel)]="newField.dataType">
+                      <option value="STRING">STRING</option>
+                      <option value="TEXT">TEXT</option>
+                      <option value="INTEGER">INTEGER</option>
+                      <option value="DECIMAL">DECIMAL</option>
+                      <option value="BOOLEAN">BOOLEAN</option>
+                      <option value="DATE">DATE</option>
+                      <option value="EMAIL">EMAIL</option>
+                      <option value="PHONE">PHONE</option>
+                      <option value="URL">URL</option>
+                      <option value="ENUM">ENUM</option>
+                      <option value="UUID_REF">UUID_REF</option>
+                    </select>
+                  </div>
+                  <div class="field"><label>Délka</label><input type="number" [(ngModel)]="newField.length" placeholder="200" /></div>
+                </div>
+                <div class="form-grid cols-3 mt-2">
+                  <div class="field"><label>Enum hodnoty (čárkou)</label><input [(ngModel)]="enumCsv" placeholder="LOW,MEDIUM,HIGH" /></div>
+                  <div class="field"><label>Výchozí hodnota</label><input [(ngModel)]="newField.defaultValue" /></div>
+                  <div class="field" style="justify-content:flex-end">
+                    <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.nullable" /> Nullable</label>
+                    <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.indexed" /> Indexovat</label>
+                  </div>
+                </div>
+                <button class="btn btn-primary btn-sm mt-2" (click)="addField()">Uložit pole</button>
+              </div>
+            }
+
+            @if (tab() === 'relations') {
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Název vazby</th><th>Zdroj</th><th>Sloupec FK</th><th>Cíl</th><th>Typ</th><th>On Delete</th></tr></thead>
+                  <tbody>
+                    @for (r of ent.relations; track r.id) {
+                      <tr>
+                        <td class="mono">{{ r.name }}</td>
+                        <td>{{ r.sourceEntityName }}</td>
+                        <td class="mono">{{ r.sourceColumn }}</td>
+                        <td>{{ r.targetEntityName }}</td>
+                        <td><span class="badge badge-purple">{{ r.relationType }}</span></td>
+                        <td>{{ r.onDeleteAction }}</td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="6" class="muted">Zatím žádné vazby.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="add-box mt-3">
+                <h4 class="mb-2">Přidat vazbu z entity „{{ ent.entityName }}“</h4>
+                <div class="form-grid cols-4">
+                  <div class="field">
+                    <label>Cílová tabulka</label>
+                    <select [(ngModel)]="newRel.targetEntityName">
+                      @for (e of entities(); track e.entityName) {
+                        <option [value]="e.entityName">{{ e.displayName }} ({{ e.entityName }})</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field"><label>FK sloupec</label><input [(ngModel)]="newRel.sourceColumn" placeholder="account_id" /></div>
+                  <div class="field"><label>Popisek</label><input [(ngModel)]="newRel.displayLabel" placeholder="Firma" /></div>
+                  <div class="field">
+                    <label>On Delete</label>
+                    <select [(ngModel)]="newRel.onDeleteAction">
+                      <option value="SET NULL">SET NULL</option>
+                      <option value="CASCADE">CASCADE</option>
+                      <option value="RESTRICT">RESTRICT</option>
+                    </select>
+                  </div>
+                </div>
+                <button class="btn btn-primary btn-sm mt-2" (click)="addRelation()">Přidat vazbu</button>
+              </div>
+            }
+
+            @if (tab() === 'validations') {
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Pole</th><th>Pravidlo</th><th>Hodnota</th><th>Chybová hláška</th><th class="text-right">Akce</th></tr></thead>
+                  <tbody>
+                    @for (v of ent.validations; track v.id) {
+                      <tr>
+                        <td class="mono">{{ v.fieldName }}</td>
+                        <td><span class="badge badge-amber">{{ v.ruleType }}</span></td>
+                        <td class="mono">{{ v.ruleValue || '—' }}</td>
+                        <td>{{ v.errorMessage }}</td>
+                        <td class="text-right">
+                          <button class="btn btn-sm btn-danger" (click)="deleteValidation(v.id!)">Smazat</button>
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="5" class="muted">Žádná pravidla.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="add-box mt-3">
+                <h4 class="mb-2">Přidat validační pravidlo (UI + Backend)</h4>
+                <div class="form-grid cols-4">
+                  <div class="field">
+                    <label>Pole</label>
+                    <select [(ngModel)]="newRule.fieldName">
+                      @for (f of ent.fields; track f.fieldName) {
+                        <option [value]="f.fieldName">{{ f.displayName }} ({{ f.fieldName }})</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Typ pravidla</label>
+                    <select [(ngModel)]="newRule.ruleType">
+                      <option value="REQUIRED">REQUIRED</option>
+                      <option value="MIN_LENGTH">MIN_LENGTH</option>
+                      <option value="MAX_LENGTH">MAX_LENGTH</option>
+                      <option value="MIN">MIN</option>
+                      <option value="MAX">MAX</option>
+                      <option value="EMAIL">EMAIL</option>
+                      <option value="REGEX">REGEX</option>
+                      <option value="UNIQUE">UNIQUE</option>
+                    </select>
+                  </div>
+                  <div class="field"><label>Hodnota (nepovinné)</label><input [(ngModel)]="newRule.ruleValue" placeholder="např. 3 nebo ^[0-9]{8}$" /></div>
+                  <div class="field"><label>Chybová hláška</label><input [(ngModel)]="newRule.errorMessage" placeholder="Pole nesmí být prázdné." /></div>
+                </div>
+                <button class="btn btn-primary btn-sm mt-2" (click)="addValidation()">Přidat pravidlo</button>
+              </div>
+            }
+
+            @if (tab() === 'versions') {
+              <app-version-history
+                artifactType="ENTITY"
+                [artifactKey]="ent.entityName"
+                [refreshToken]="verRefresh()"
+                (applied)="reloadSelected()">
+              </app-version-history>
+            }
+          </div>
+
+          @if (ddlLog().length > 0) {
+            <div class="card mt-2">
+              <h4 class="mb-2">Výsledek posledního DDL nasazení</h4>
+              <pre class="ddl-box">{{ ddlLog().join('\n') }}</pre>
+            </div>
+          }
+        }
+      </div>
+    </div>
+  `,
+  styles: [`
+    .designer-grid { display: grid; grid-template-columns: 270px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .designer-grid { grid-template-columns: 1fr; } }
+    .entity-list { padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .ent-btn {
+      display: flex; justify-content: space-between; align-items: center; text-align: left;
+      padding: 10px 12px; border-radius: 7px; border: 1px solid var(--border); background: #fff; cursor: pointer;
+    }
+    .ent-btn.active { border-color: var(--primary); background: var(--primary-soft); }
+    .add-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+    .inline-chk { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; font-weight: 500; }
+    .inline-chk input { width: auto; }
+    .ddl-box { background: #0f172a; color: #86efac; padding: 12px; border-radius: 8px; margin: 0; font-size: 12px; }
+  `]
+})
+export class SchemaDesignerComponent implements OnInit {
+  entities = signal<MetaEntityBundle[]>([]);
+  selected = signal<MetaEntityBundle | null>(null);
+  tab = signal<'fields' | 'relations' | 'validations' | 'versions'>('fields');
+  showNewEntity = signal(false);
+  ddlLog = signal<string[]>([]);
+  verRefresh = signal(0);
+  error = signal('');
+  message = signal('');
+
+  newEntity = { entityName: '', tableName: '', displayName: '', pluralName: '' };
+  newField: any = { fieldName: '', displayName: '', dataType: 'STRING', length: 200, nullable: true, indexed: false, listVisible: true, formVisible: true, defaultValue: '' };
+  enumCsv = '';
+  newRel = { targetEntityName: 'account', sourceColumn: '', displayLabel: '', onDeleteAction: 'SET NULL', relationType: 'MANY_TO_ONE' };
+  newRule = { fieldName: '', ruleType: 'REQUIRED', ruleValue: '', errorMessage: '' };
+
+  constructor(private api: ApiService, private auth: AuthService) {}
+
+  async ngOnInit(): Promise<void> {
+    await this.loadEntities();
+    const list = this.entities();
+    if (list.length) await this.select(list[0].entityName);
+  }
+
+  async loadEntities(): Promise<void> {
+    this.entities.set(await this.api.listEntities());
+  }
+
+  async select(name: string): Promise<void> {
+    const bundle = await this.api.getEntity(name);
+    this.selected.set(bundle);
+    this.ddlLog.set([]);
+    if (bundle.fields.length) this.newRule.fieldName = bundle.fields[0].fieldName;
+  }
+
+  async reloadSelected(): Promise<void> {
+    if (this.selected()) {
+      await this.select(this.selected()!.entityName);
+      await this.loadEntities();
+    }
+  }
+
+  async createEntity(): Promise<void> {
+    this.error.set('');
+    try {
+      const created = await this.api.createEntity(this.newEntity);
+      this.showNewEntity.set(false);
+      this.newEntity = { entityName: '', tableName: '', displayName: '', pluralName: '' };
+      await this.loadEntities();
+      await this.auth.refreshMe();
+      await this.select(created.entityName);
+      this.message.set(`Entita „${created.displayName}“ a její RBAC modul byly vytvořeny. Nezapomeňte nasadit DDL.`);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Vytvoření entity selhalo.');
+    }
+  }
+
+  async addField(): Promise<void> {
+    if (!this.selected()) return;
+    this.error.set('');
+    const payload = { ...this.newField };
+    if (payload.dataType === 'ENUM' && this.enumCsv.trim()) {
+      payload.enumOptions = this.enumCsv.split(',').map(s => s.trim()).filter(Boolean);
+    }
+    try {
+      const updated = await this.api.saveField(this.selected()!.entityName, payload);
+      this.selected.set(updated);
+      this.newField = { fieldName: '', displayName: '', dataType: 'STRING', length: 200, nullable: true, indexed: false, listVisible: true, formVisible: true, defaultValue: '' };
+      this.enumCsv = '';
+      this.message.set('Sloupec uložen do metadat. Pro aplikaci do PostgreSQL klikněte na „Nasadit do PostgreSQL“.');
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Uložení pole selhalo.');
+    }
+  }
+
+  async deleteField(id: string): Promise<void> {
+    if (!this.selected()) return;
+    this.selected.set(await this.api.deleteField(this.selected()!.entityName, id));
+  }
+
+  async addRelation(): Promise<void> {
+    if (!this.selected()) return;
+    this.error.set('');
+    try {
+      const updated = await this.api.createRelation({
+        ...this.newRel,
+        sourceEntityName: this.selected()!.entityName
+      });
+      this.selected.set(updated);
+      this.newRel.sourceColumn = '';
+      this.newRel.displayLabel = '';
+      this.message.set('Vazba přidána do metadat.');
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Vytvoření vazby selhalo.');
+    }
+  }
+
+  async addValidation(): Promise<void> {
+    if (!this.selected()) return;
+    this.error.set('');
+    try {
+      const updated = await this.api.saveValidation(this.selected()!.entityName, this.newRule);
+      this.selected.set(updated);
+      this.newRule.ruleValue = '';
+      this.newRule.errorMessage = '';
+      this.message.set('Validační pravidlo uloženo (platí pro UI i backend).');
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Uložení pravidla selhalo.');
+    }
+  }
+
+  async deleteValidation(id: string): Promise<void> {
+    if (!this.selected()) return;
+    this.selected.set(await this.api.deleteValidation(this.selected()!.entityName, id));
+  }
+
+  async deploy(): Promise<void> {
+    if (!this.selected()) return;
+    this.error.set('');
+    this.message.set('');
+    try {
+      const res = await this.api.deployEntity(this.selected()!.entityName, 'Manuální nasazení ze Schema Designeru');
+      this.selected.set(res.entity);
+      this.ddlLog.set(res.ddlLog ?? []);
+      this.verRefresh.update(v => v + 1);
+      await this.loadEntities();
+      this.message.set(`Nasazeno do PostgreSQL jako verze v${res.version.versionNumber}.`);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'DDL nasazení selhalo.');
+    }
+  }
+}

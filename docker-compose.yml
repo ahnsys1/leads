@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: leads-postgres
+    environment:
+      POSTGRES_DB: leads_db
+      POSTGRES_USER: leads
+      POSTGRES_PASSWORD: leads_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - leads_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leads -d leads_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: leads-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/leads_db
+      DB_USERNAME: leads
+      DB_PASSWORD: leads_secret
+      JWT_SECRET: change-this-super-secret-key-for-production-minimum-32-bytes-long-2026
+      CORS_ALLOWED_ORIGINS: http://localhost:4200,http://localhost:8081
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build: ./frontend
+    container_name: leads-frontend
+    depends_on:
+      - backend
+    ports:
+      - "4200:80"
+
+volumes:
+  leads_pg_data:

@@ -1,0 +1,346 @@
+package com.leads.platform.data;
+
+import com.leads.platform.common.ApiException;
+import com.leads.platform.common.AuditLogService;
+import com.leads.platform.metadata.service.MetadataService;
+import com.leads.platform.metadata.service.SchemaDeployerService;
+import com.leads.platform.workflow.WorkflowEngineService;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.regex.Pattern;
+
+@Service
+public class DynamicDataService {
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
+    private final JdbcTemplate jdbc;
+    private final MetadataService meta;
+    private final SchemaDeployerService deployer;
+    private final WorkflowEngineService workflows;
+    private final AuditLogService audit;
+
+    public DynamicDataService(JdbcTemplate jdbc,
+                              MetadataService meta,
+                              SchemaDeployerService deployer,
+                              WorkflowEngineService workflows,
+                              AuditLogService audit) {
+        this.jdbc = jdbc;
+        this.meta = meta;
+        this.deployer = deployer;
+        this.workflows = workflows;
+        this.audit = audit;
+    }
+
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> list(String entityName,
+                                    int page,
+                                    int size,
+                                    String search,
+                                    String sortBy,
+                                    String sortDir,
+                                    Map<String, String> exactFilters) {
+        Map<String, Object> bundle = meta.getEntityBundle(entityName);
+        String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
+        List<Map<String, Object>> fields = (List<Map<String, Object>>) bundle.get("fields");
+        Set<String> validCols = new LinkedHashSet<>();
+        validCols.add("id");
+        validCols.add("created_at");
+        validCols.add("updated_at");
+        List<String> searchableCols = new ArrayList<>();
+        for (Map<String, Object> f : fields) {
+            String col = deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
+            validCols.add(col);
+            String type = String.valueOf(f.get("dataType")).toUpperCase();
+            if (List.of("STRING", "TEXT", "EMAIL", "PHONE", "ENUM").contains(type)) {
+                searchableCols.add(col);
+            }
+        }
+
+        List<Object> params = new ArrayList<>();
+        List<String> where = new ArrayList<>();
+        if (search != null && !search.isBlank() && !searchableCols.isEmpty()) {
+            String pattern = "%" + search.trim() + "%";
+            String or = searchableCols.stream()
+                    .map(c -> "CAST(" + c + " AS TEXT) ILIKE ?")
+                    .reduce((a, b) -> a + " OR " + b)
+                    .orElse("");
+            where.add("(" + or + ")");
+            for (int i = 0; i < searchableCols.size(); i++) params.add(pattern);
+        }
+        if (exactFilters != null) {
+            for (Map.Entry<String, String> e : exactFilters.entrySet()) {
+                if (e.getValue() == null || e.getValue().isBlank()) continue;
+                String col = e.getKey();
+                if (!validCols.contains(col)) continue;
+                where.add("CAST(" + col + " AS TEXT) = ?");
+                params.add(e.getValue().trim());
+            }
+        }
+
+        String whereSql = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        int safePage = Math.max(page, 0);
+        int offset = safePage * safeSize;
+
+        String orderCol = (sortBy != null && validCols.contains(sortBy)) ? sortBy : "created_at";
+        String orderDir = "asc".equalsIgnoreCase(sortDir) ? "ASC" : "DESC";
+
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM " + table + whereSql,
+                Long.class, params.toArray()
+        );
+
+        List<Object> dataParams = new ArrayList<>(params);
+        dataParams.add(safeSize);
+        dataParams.add(offset);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT * FROM " + table + whereSql + " ORDER BY " + orderCol + " " + orderDir + " LIMIT ? OFFSET ?",
+                dataParams.toArray()
+        );
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", rows);
+        result.put("totalElements", total != null ? total : 0);
+        result.put("page", safePage);
+        result.put("size", safeSize);
+        return result;
+    }
+
+    public Map<String, Object> getById(String entityName, String id) {
+        Map<String, Object> bundle = meta.getEntityBundle(entityName);
+        String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT * FROM " + table + " WHERE id = ?::uuid", id
+        );
+        if (rows.isEmpty()) throw ApiException.notFound("Záznam nebyl nalezen.");
+        return rows.get(0);
+    }
+
+    @Transactional
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> create(String entityName, Map<String, Object> payload) {
+        Map<String, Object> bundle = meta.getEntityBundle(entityName);
+        String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
+        List<Map<String, Object>> fields = (List<Map<String, Object>>) bundle.get("fields");
+        List<Map<String, Object>> rules = (List<Map<String, Object>>) bundle.get("validations");
+
+        Map<String, Object> data = new LinkedHashMap<>(payload);
+        // Auto-fill owner_username if empty and field exists
+        if (fields.stream().anyMatch(f -> "owner_username".equals(f.get("fieldName")))
+                && (data.get("owner_username") == null || String.valueOf(data.get("owner_username")).isBlank())) {
+            data.put("owner_username", AuditLogService.currentUsername());
+        }
+        // Auto-fill contact full_name if empty
+        if ("contact".equals(entityName) && (data.get("full_name") == null || String.valueOf(data.get("full_name")).isBlank())) {
+            String fn = data.get("first_name") != null ? String.valueOf(data.get("first_name")).trim() : "";
+            String ln = data.get("last_name") != null ? String.valueOf(data.get("last_name")).trim() : "";
+            data.put("full_name", (fn + " " + ln).trim());
+        }
+
+        validate(table, fields, rules, data, null);
+
+        List<String> cols = new ArrayList<>();
+        List<String> placeholders = new ArrayList<>();
+        List<Object> values = new ArrayList<>();
+        for (Map<String, Object> f : fields) {
+            String fn = String.valueOf(f.get("fieldName"));
+            String col = deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
+            if (!data.containsKey(fn)) continue;
+            Object raw = data.get(fn);
+            Object converted = convertValue(raw, String.valueOf(f.get("dataType")));
+            if (converted == null && raw == null) continue;
+            cols.add(col);
+            placeholders.add("?");
+            values.add(converted);
+        }
+
+        if (cols.isEmpty()) {
+            throw ApiException.badRequest("Žádná platná pole k uložení.");
+        }
+
+        String sql = "INSERT INTO " + table + " (" + String.join(", ", cols) + ") VALUES ("
+                + String.join(", ", placeholders) + ") RETURNING *";
+        Map<String, Object> created = jdbc.queryForMap(sql, values.toArray());
+        String recordId = String.valueOf(created.get("id"));
+
+        audit.log("CREATE", entityName, recordId, Map.of("table", table));
+        workflows.execute(entityName, "ON_CREATE", recordId, new LinkedHashMap<>(created), table);
+        return getById(entityName, recordId);
+    }
+
+    @Transactional
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> update(String entityName, String id, Map<String, Object> payload) {
+        Map<String, Object> bundle = meta.getEntityBundle(entityName);
+        String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
+        List<Map<String, Object>> fields = (List<Map<String, Object>>) bundle.get("fields");
+        List<Map<String, Object>> rules = (List<Map<String, Object>>) bundle.get("validations");
+
+        Map<String, Object> existing = getById(entityName, id);
+        Map<String, Object> merged = new LinkedHashMap<>(existing);
+        merged.putAll(payload);
+
+        if ("contact".equals(entityName)) {
+            String fn = merged.get("first_name") != null ? String.valueOf(merged.get("first_name")).trim() : "";
+            String ln = merged.get("last_name") != null ? String.valueOf(merged.get("last_name")).trim() : "";
+            if (!fn.isBlank() || !ln.isBlank()) {
+                merged.put("full_name", (fn + " " + ln).trim());
+                payload.put("full_name", merged.get("full_name"));
+            }
+        }
+
+        validate(table, fields, rules, merged, id);
+
+        String oldStage = existing.get("stage_code") != null ? String.valueOf(existing.get("stage_code")) : null;
+        List<String> sets = new ArrayList<>();
+        List<Object> values = new ArrayList<>();
+        for (Map<String, Object> f : fields) {
+            String fn = String.valueOf(f.get("fieldName"));
+            if (!payload.containsKey(fn)) continue;
+            String col = deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
+            Object converted = convertValue(payload.get(fn), String.valueOf(f.get("dataType")));
+            sets.add(col + " = ?");
+            values.add(converted);
+        }
+        if (sets.isEmpty()) return existing;
+        sets.add("updated_at = NOW()");
+        values.add(UUID.fromString(id));
+
+        jdbc.update("UPDATE " + table + " SET " + String.join(", ", sets) + " WHERE id = ?", values.toArray());
+        Map<String, Object> updated = getById(entityName, id);
+
+        audit.log("UPDATE", entityName, id, Map.of("table", table));
+        workflows.execute(entityName, "ON_UPDATE", id, new LinkedHashMap<>(updated), table);
+
+        String newStage = updated.get("stage_code") != null ? String.valueOf(updated.get("stage_code")) : null;
+        if ("opportunity".equals(entityName) && newStage != null && !newStage.equals(oldStage)) {
+            workflows.execute(entityName, "ON_STAGE_CHANGE", id, new LinkedHashMap<>(updated), table);
+        }
+        return getById(entityName, id);
+    }
+
+    @Transactional
+    public Map<String, Object> delete(String entityName, String id) {
+        Map<String, Object> bundle = meta.getEntityBundle(entityName);
+        String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
+        Map<String, Object> existing = getById(entityName, id);
+        jdbc.update("DELETE FROM " + table + " WHERE id = ?::uuid", id);
+        audit.log("DELETE", entityName, id, Map.of("table", table));
+        workflows.execute(entityName, "ON_DELETE", id, new LinkedHashMap<>(existing), table);
+        return Map.of("deleted", true, "id", id);
+    }
+
+    public List<Map<String, Object>> lookup(String entityName) {
+        Map<String, Object> bundle = meta.getEntityBundle(entityName);
+        String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
+        String displayField = deployer.sanitizeIdent(String.valueOf(bundle.get("displayField")), "displayField");
+        return jdbc.queryForList(
+                "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
+                        "FROM " + table + " ORDER BY " + displayField + " LIMIT 200"
+        );
+    }
+
+    private void validate(String table,
+                          List<Map<String, Object>> fields,
+                          List<Map<String, Object>> rules,
+                          Map<String, Object> data,
+                          String excludeId) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (Map<String, Object> rule : rules) {
+            if (Boolean.FALSE.equals(rule.get("active"))) continue;
+            String fn = String.valueOf(rule.get("fieldName"));
+            String ruleType = String.valueOf(rule.get("ruleType")).toUpperCase();
+            String ruleVal = rule.get("ruleValue") != null ? String.valueOf(rule.get("ruleValue")) : null;
+            String msg = String.valueOf(rule.get("errorMessage"));
+
+            Object raw = data.get(fn);
+            String strVal = raw != null ? String.valueOf(raw).trim() : "";
+
+            switch (ruleType) {
+                case "REQUIRED" -> {
+                    if (strVal.isEmpty()) errors.putIfAbsent(fn, msg);
+                }
+                case "MIN_LENGTH" -> {
+                    if (!strVal.isEmpty() && ruleVal != null && strVal.length() < Integer.parseInt(ruleVal)) {
+                        errors.putIfAbsent(fn, msg);
+                    }
+                }
+                case "MAX_LENGTH" -> {
+                    if (!strVal.isEmpty() && ruleVal != null && strVal.length() > Integer.parseInt(ruleVal)) {
+                        errors.putIfAbsent(fn, msg);
+                    }
+                }
+                case "MIN" -> {
+                    if (!strVal.isEmpty() && ruleVal != null) {
+                        try {
+                            if (new BigDecimal(strVal).compareTo(new BigDecimal(ruleVal)) < 0) {
+                                errors.putIfAbsent(fn, msg);
+                            }
+                        } catch (NumberFormatException e) {
+                            errors.putIfAbsent(fn, msg);
+                        }
+                    }
+                }
+                case "MAX" -> {
+                    if (!strVal.isEmpty() && ruleVal != null) {
+                        try {
+                            if (new BigDecimal(strVal).compareTo(new BigDecimal(ruleVal)) > 0) {
+                                errors.putIfAbsent(fn, msg);
+                            }
+                        } catch (NumberFormatException e) {
+                            errors.putIfAbsent(fn, msg);
+                        }
+                    }
+                }
+                case "EMAIL" -> {
+                    if (!strVal.isEmpty() && !EMAIL_PATTERN.matcher(strVal).matches()) {
+                        errors.putIfAbsent(fn, msg);
+                    }
+                }
+                case "REGEX" -> {
+                    if (!strVal.isEmpty() && ruleVal != null && !Pattern.matches(ruleVal, strVal)) {
+                        errors.putIfAbsent(fn, msg);
+                    }
+                }
+                case "UNIQUE" -> {
+                    if (!strVal.isEmpty()) {
+                        String col = deployer.sanitizeIdent(fn, "fieldName");
+                        String sql = excludeId == null
+                                ? "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE CAST(" + col + " AS TEXT) = ?)"
+                                : "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE CAST(" + col + " AS TEXT) = ? AND id <> ?::uuid)";
+                        Boolean exists = excludeId == null
+                                ? jdbc.queryForObject(sql, Boolean.class, strVal)
+                                : jdbc.queryForObject(sql, Boolean.class, strVal, excludeId);
+                        if (Boolean.TRUE.equals(exists)) errors.putIfAbsent(fn, msg);
+                    }
+                }
+                default -> {}
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw ApiException.validation("Formulář obsahuje neplatné údaje.", errors);
+        }
+    }
+
+    private Object convertValue(Object raw, String dataType) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).trim();
+        if (s.isEmpty() && !"STRING".equalsIgnoreCase(dataType) && !"TEXT".equalsIgnoreCase(dataType)) {
+            return null;
+        }
+        return switch (dataType.toUpperCase()) {
+            case "INTEGER" -> Integer.parseInt(s);
+            case "DECIMAL" -> new BigDecimal(s);
+            case "BOOLEAN" -> Boolean.TRUE.equals(raw) || "true".equalsIgnoreCase(s);
+            case "DATE" -> Date.valueOf(LocalDate.parse(s.length() >= 10 ? s.substring(0, 10) : s));
+            case "UUID_REF" -> s.isBlank() ? null : UUID.fromString(s);
+            default -> raw instanceof String ? raw : s;
+        };
+    }
+}
