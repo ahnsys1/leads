@@ -1,5 +1,6 @@
 package com.leads.platform.data;
 
+import com.leads.platform.auth.PermissionService;
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
 import com.leads.platform.metadata.service.MetadataService;
@@ -24,17 +25,20 @@ public class DynamicDataService {
     private final SchemaDeployerService deployer;
     private final WorkflowEngineService workflows;
     private final AuditLogService audit;
+    private final PermissionService perms;
 
     public DynamicDataService(JdbcTemplate jdbc,
                               MetadataService meta,
                               SchemaDeployerService deployer,
                               WorkflowEngineService workflows,
-                              AuditLogService audit) {
+                              AuditLogService audit,
+                              PermissionService perms) {
         this.jdbc = jdbc;
         this.meta = meta;
         this.deployer = deployer;
         this.workflows = workflows;
         this.audit = audit;
+        this.perms = perms;
     }
 
     @SuppressWarnings("unchecked")
@@ -83,6 +87,13 @@ public class DynamicDataService {
             }
         }
 
+        if ("lead".equals(entityName) && !perms.canSeeAllLeads()) {
+            String username = AuditLogService.currentUsername();
+            where.add(perms.leadVisibilitySql(table));
+            params.add(username);
+            params.add(username);
+        }
+
         String whereSql = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
         int safeSize = Math.min(Math.max(size, 1), 200);
         int safePage = Math.max(page, 0);
@@ -119,6 +130,9 @@ public class DynamicDataService {
                 "SELECT * FROM " + table + " WHERE id = ?::uuid", id
         );
         if (rows.isEmpty()) throw ApiException.notFound("Záznam nebyl nalezen.");
+        if ("lead".equals(entityName)) {
+            perms.requireLeadAccess(id);
+        }
         return rows.get(0);
     }
 
@@ -240,6 +254,15 @@ public class DynamicDataService {
         Map<String, Object> bundle = meta.getEntityBundle(entityName);
         String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
         String displayField = deployer.sanitizeIdent(String.valueOf(bundle.get("displayField")), "displayField");
+        if ("lead".equals(entityName) && !perms.canSeeAllLeads()) {
+            String username = AuditLogService.currentUsername();
+            return jdbc.queryForList(
+                    "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
+                            "FROM " + table + " WHERE " + perms.leadVisibilitySql(table) +
+                            " ORDER BY " + displayField + " LIMIT 200",
+                    username, username
+            );
+        }
         return jdbc.queryForList(
                 "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
                         "FROM " + table + " ORDER BY " + displayField + " LIMIT 200"

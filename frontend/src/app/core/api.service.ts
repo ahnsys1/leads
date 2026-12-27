@@ -190,4 +190,36 @@ export class ApiService {
   updateUserRoles(userId: string, roles: string[]): Promise<any> {
     return firstValueFrom(this.http.put(`${API_BASE}/rbac/users/${userId}/roles`, { roles }));
   }
+
+  // Groups (M:N: users <-> groups <-> leads)
+  listGroups(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/groups`));
+  }
+  getGroup(groupId: string): Promise<any> {
+    return firstValueFrom(this.http.get<any>(`${API_BASE}/groups/${groupId}`));
+  }
+  listGroupUsers(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/groups/users`));
+  }
+  createGroup(body: { name: string; description?: string; userIds?: string[] }): Promise<any> {
+    return firstValueFrom(this.http.post<any>(`${API_BASE}/groups`, body));
+  }
+  updateGroup(groupId: string, body: { name: string; description?: string }): Promise<any> {
+    return firstValueFrom(this.http.put<any>(`${API_BASE}/groups/${groupId}`, body));
+  }
+  deleteGroup(groupId: string): Promise<any> {
+    return firstValueFrom(this.http.delete(`${API_BASE}/groups/${groupId}`));
+  }
+  updateGroupMembers(groupId: string, userIds: string[]): Promise<any> {
+    return firstValueFrom(this.http.put(`${API_BASE}/groups/${groupId}/members`, { userIds }));
+  }
+  updateGroupLeads(groupId: string, leadIds: string[]): Promise<any> {
+    return firstValueFrom(this.http.put(`${API_BASE}/groups/${groupId}/leads`, { leadIds }));
+  }
+  getLeadGroups(leadId: string): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/leads/${leadId}/groups`));
+  }
+  updateLeadGroups(leadId: string, groupIds: string[]): Promise<any> {
+    return firstValueFrom(this.http.put(`${API_BASE}/leads/${leadId}/groups`, { groupIds }));
+  }
 }

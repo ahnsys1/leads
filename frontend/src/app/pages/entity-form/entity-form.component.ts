@@ -115,6 +115,41 @@ import { MetaEntityBundle, MetaField, MetaForm, MetaValidationRule } from '../..
         }
       </form>
 
+      @if (!isNew() && entityName() === 'lead') {
+        <div class="card mt-3">
+          <div class="card-header">
+            <div>
+              <h3>Přiřazené skupiny</h3>
+              <div class="page-subtitle">Vyberte skupiny uživatelů přiřazené k tomuto leadu (vazba M:N).</div>
+            </div>
+            <div class="toolbar">
+              <a routerLink="/groups" class="btn btn-sm">Správa skupin</a>
+              @if (canEdit()) {
+                <button type="button" class="btn btn-sm btn-primary" (click)="saveLeadGroups()">
+                  Uložit skupiny ({{ assignedGroupIds().size }})
+                </button>
+              }
+            </div>
+          </div>
+          <div class="group-chips">
+            @for (g of allGroups(); track g.id) {
+              <label class="group-chip" [class.checked]="assignedGroupIds().has(g.id)">
+                <input type="checkbox"
+                       [disabled]="!canEdit()"
+                       [checked]="assignedGroupIds().has(g.id)"
+                       (change)="toggleLeadGroup(g.id)" />
+                <span>
+                  <strong>{{ g.name }}</strong>
+                  <span class="muted"> ({{ g.members?.length || 0 }} uživ.)</span>
+                </span>
+              </label>
+            } @empty {
+              <span class="muted">Zatím neexistují žádné skupiny. <a routerLink="/groups">Vytvořit první skupinu →</a></span>
+            }
+          </div>
+        </div>
+      }
+
       @if (!isNew() && relatedTabs().length > 0) {
         <div class="card mt-3">
           <div class="tabs">
@@ -156,6 +191,13 @@ import { MetaEntityBundle, MetaField, MetaForm, MetaValidationRule } from '../..
   styles: [`
     .checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; padding-top: 6px; cursor: pointer; }
     .checkbox-row input { width: auto; }
+    .group-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .group-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
+      border: 1px solid var(--border-strong); background: #fff; font-size: 13px; cursor: pointer;
+    }
+    .group-chip.checked { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+    .group-chip input { width: auto; margin: 0; }
   `]
 })
 export class EntityFormComponent implements OnInit {
@@ -170,6 +212,8 @@ export class EntityFormComponent implements OnInit {
   relatedTabs = signal<Array<{ entityName: string; relationField: string; label: string }>>([]);
   relatedRows = signal<Record<number, any[]>>({});
   activeTab = signal(0);
+  allGroups = signal<any[]>([]);
+  assignedGroupIds = signal<Set<string>>(new Set());
   saving = signal(false);
   error = signal('');
   message = signal('');
@@ -228,9 +272,45 @@ export class EntityFormComponent implements OnInit {
         const rec = await this.api.getRecord(name, id);
         this.model.set({ ...rec });
         await this.loadRelatedTabs(id);
+        if (name === 'lead') {
+          await this.loadLeadGroups(id);
+        }
       }
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Nepodařilo se načíst formulář.');
+    }
+  }
+
+  private async loadLeadGroups(leadId: string): Promise<void> {
+    try {
+      const [all, assigned] = await Promise.all([
+        this.api.listGroups(),
+        this.api.getLeadGroups(leadId)
+      ]);
+      this.allGroups.set(all);
+      this.assignedGroupIds.set(new Set(assigned.map((g: any) => g.id)));
+    } catch {
+      this.allGroups.set([]);
+      this.assignedGroupIds.set(new Set());
+    }
+  }
+
+  toggleLeadGroup(groupId: string): void {
+    const next = new Set(this.assignedGroupIds());
+    if (next.has(groupId)) next.delete(groupId);
+    else next.add(groupId);
+    this.assignedGroupIds.set(next);
+  }
+
+  async saveLeadGroups(): Promise<void> {
+    this.error.set('');
+    this.message.set('');
+    try {
+      await this.api.updateLeadGroups(this.recordId(), Array.from(this.assignedGroupIds()));
+      this.message.set('Skupiny leadu byly uloženy.');
+      await this.loadLeadGroups(this.recordId());
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Uložení skupin leadu selhalo.');
     }
   }
 

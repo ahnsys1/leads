@@ -15,6 +15,7 @@ import { ReportDesignerComponent } from './pages/designers/report-designer/repor
 import { RbacAdminComponent } from './pages/admin/rbac-admin/rbac-admin.component';
 import { I18nAdminComponent } from './pages/admin/i18n-admin/i18n-admin.component';
 import { DeploymentsComponent } from './pages/admin/deployments/deployments.component';
+import { GroupsComponent } from './pages/groups/groups.component';
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
@@ -26,6 +27,7 @@ export const routes: Routes = [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       { path: 'dashboard', component: DashboardComponent },
       { path: 'pipeline', component: PipelineComponent },
+      { path: 'groups', component: GroupsComponent },
       { path: 'reports', component: ReportsComponent },
       { path: 'data/:entityName', component: EntityListComponent },
       { path: 'data/:entityName/:id', component: EntityFormComponent },

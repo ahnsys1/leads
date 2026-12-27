@@ -65,6 +65,43 @@ public class PermissionService {
         }
     }
 
+    public boolean canSeeAllLeads() {
+        return isAdmin() || "system".equals(AuditLogService.currentUsername());
+    }
+
+    /**
+     * SQL predicate restricting lead rows to those owned by the current user
+     * or assigned to a group the current user belongs to.
+     * Binds 2 positional parameters: (username, username).
+     */
+    public String leadVisibilitySql(String tableAlias) {
+        return "(" + tableAlias + ".owner_username = ? OR EXISTS (" +
+                "  SELECT 1 FROM lead_groups lg " +
+                "  JOIN group_members gm ON gm.group_id = lg.group_id " +
+                "  JOIN app_users u ON u.id = gm.user_id " +
+                "  WHERE lg.lead_id = " + tableAlias + ".id " +
+                "    AND u.username = ? AND u.active = TRUE" +
+                "))";
+    }
+
+    public boolean canAccessLead(String leadId) {
+        if (canSeeAllLeads()) return true;
+        String username = AuditLogService.currentUsername();
+        Boolean allowed = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM leads l WHERE l.id = ?::uuid AND " + leadVisibilitySql("l") + ")",
+                Boolean.class, leadId, username, username
+        );
+        return Boolean.TRUE.equals(allowed);
+    }
+
+    public void requireLeadAccess(String leadId) {
+        if (!canAccessLead(leadId)) {
+            throw ApiException.forbidden(
+                    "Nemáte přístup k tomuto leadu (nejste vlastníkem ani členem přiřazené skupiny)."
+            );
+        }
+    }
+
     public List<Map<String, Object>> getUserModulesWithPermissions(String username) {
         return jdbc.queryForList(
                 "SELECT m.code, m.name, m.description, m.category, m.icon, m.route, m.entity_name AS \"entityName\", " +
