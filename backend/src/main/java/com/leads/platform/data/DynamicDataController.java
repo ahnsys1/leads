@@ -35,6 +35,7 @@ public class DynamicDataController {
                                     @RequestParam(defaultValue = "0") int page,
                                     @RequestParam(defaultValue = "50") int size,
                                     @RequestParam(required = false) String search,
+                                    @RequestParam(required = false) String searchFields,
                                     @RequestParam(required = false) String sortBy,
                                     @RequestParam(defaultValue = "desc") String sortDir,
                                     @RequestParam Map<String, String> allParams) {
@@ -43,7 +44,7 @@ public class DynamicDataController {
         allParams.forEach((k, v) -> {
             if (k.startsWith("filter.")) filters.put(k.substring(7), v);
         });
-        return data.list(entityName, page, size, search, sortBy, sortDir, filters);
+        return data.list(entityName, page, size, search, searchFields, sortBy, sortDir, filters);
     }
 
     @GetMapping("/data/{entityName}/lookup")

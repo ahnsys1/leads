@@ -24,6 +24,22 @@ import { TranslatePipe } from '../../shared/translate.pipe';
       </div>
       <div class="toolbar">
         @if (cfg().showSearch !== false) {
+          @if (searchFieldOptions().length > 0) {
+            <div class="search-chips">
+              @for (sf of searchFieldOptions(); track sf.fieldName) {
+                <button type="button"
+                        class="search-chip"
+                        [class.selected]="selectedSearchFields().has(sf.fieldName)"
+                        [attr.aria-pressed]="selectedSearchFields().has(sf.fieldName)"
+                        (click)="toggleSearchField(sf.fieldName)">
+                  <span>{{ sf.displayName }}</span>
+                  @if (selectedSearchFields().has(sf.fieldName)) {
+                    <span class="chip-close" aria-hidden="true">×</span>
+                  }
+                </button>
+              }
+            </div>
+          }
           <input class="search-input" type="text" [(ngModel)]="search" (keyup.enter)="reload(0)" [placeholder]="'common.search' | t:'Hledat…'" />
           <button class="btn" (click)="reload(0)">{{ 'common.search_btn' | t:'Hledat' }}</button>
         }
@@ -97,6 +113,21 @@ import { TranslatePipe } from '../../shared/translate.pipe';
     </div>
   `,
   styles: [`
+    .search-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .search-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px;
+      border: 1px solid var(--border-strong); background: #f8fafc; color: var(--text);
+      font-size: 12px; font-weight: 500; line-height: 1;
+      cursor: pointer; user-select: none;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .search-chip:hover { background: #e2e8f0; border-color: #94a3b8; }
+    .search-chip.selected {
+      background: var(--primary); color: #fff; border-color: var(--primary);
+    }
+    .search-chip.selected:hover { background: #1d4ed8; border-color: #1d4ed8; }
+    .chip-close { font-size: 14px; line-height: 1; opacity: 0.85; }
     .search-input {
       padding: 7px 11px; border: 1px solid var(--border-strong); border-radius: 6px;
       font-size: 13px; width: 220px; background: #fff;
@@ -112,6 +143,8 @@ export class EntityListComponent implements OnInit {
   entity = signal<MetaEntityBundle | null>(null);
   screen = signal<any>(null);
   visibleFields = signal<MetaField[]>([]);
+  searchFieldOptions = signal<MetaField[]>([]);
+  selectedSearchFields = signal<Set<string>>(new Set());
   rows = signal<any[]>([]);
   total = signal(0);
   page = signal(0);
@@ -130,6 +163,7 @@ export class EntityListComponent implements OnInit {
       const name = params.get('entityName') ?? 'lead';
       this.entityName.set(name);
       this.search = '';
+      this.selectedSearchFields.set(new Set());
       await this.loadEntity(name);
       await this.reload(0);
     });
@@ -153,19 +187,40 @@ export class EntityListComponent implements OnInit {
       } else {
         this.visibleFields.set(meta.fields.filter(f => f.listVisible).slice(0, 8));
       }
+      const configuredSearchFields: string[] | undefined = scr?.config?.search_fields;
+      if (Array.isArray(configuredSearchFields) && configuredSearchFields.length > 0) {
+        const orderedSearch = configuredSearchFields
+          .map(col => meta.fields.find(f => f.fieldName === col))
+          .filter((f): f is MetaField => !!f);
+        this.searchFieldOptions.set(orderedSearch);
+      } else {
+        this.searchFieldOptions.set([]);
+      }
       this.pageSize = Number(scr?.config?.pageSize || 20);
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Nepodařilo se načíst metadata entity.');
     }
   }
 
+  toggleSearchField(fieldName: string): void {
+    const next = new Set(this.selectedSearchFields());
+    if (next.has(fieldName)) next.delete(fieldName);
+    else next.add(fieldName);
+    this.selectedSearchFields.set(next);
+    if (this.search.trim()) {
+      void this.reload(0);
+    }
+  }
+
   async reload(pageNo: number): Promise<void> {
     this.page.set(pageNo);
     try {
+      const selected = Array.from(this.selectedSearchFields());
       const res = await this.api.listData(this.entityName(), {
         page: pageNo,
         size: this.pageSize,
         search: this.search,
+        searchFields: selected.length > 0 ? selected : undefined,
         sortBy: this.cfg().defaultSortBy,
         sortDir: this.cfg().defaultSortDir || 'desc'
       });

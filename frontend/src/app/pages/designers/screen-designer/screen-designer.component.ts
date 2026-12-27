@@ -187,6 +187,16 @@ import { TranslatePipe } from '../../../shared/translate.pipe';
                   </button>
                 }
               </div>
+              <h4 class="mt-3 mb-2">Vyhledávatelná pole (<span class="mono">search_fields</span>)</h4>
+              <div class="page-subtitle mb-2">Zobrazí se jako zaškrtávací pole vlevo od vyhledávání na stránce seznamu.</div>
+              <div class="chips">
+                @for (f of entityFields(); track f.fieldName) {
+                  <button type="button" class="chip" [class.selected]="(config.search_fields || []).includes(f.fieldName)"
+                          (click)="toggleSearchField(f.fieldName)">
+                    {{ f.displayName }} <span class="mono">({{ f.fieldName }})</span>
+                  </button>
+                }
+              </div>
             </div>
           }
 
@@ -310,6 +320,15 @@ export class ScreenDesignerComponent implements OnInit {
     if (idx >= 0) cols.splice(idx, 1);
     else cols.push(fieldName);
     this.config.columns = cols;
+    this.syncJsonFromForm();
+  }
+
+  toggleSearchField(fieldName: string): void {
+    const cols: string[] = Array.isArray(this.config.search_fields) ? [...this.config.search_fields] : [];
+    const idx = cols.indexOf(fieldName);
+    if (idx >= 0) cols.splice(idx, 1);
+    else cols.push(fieldName);
+    this.config.search_fields = cols;
     this.syncJsonFromForm();
   }
 

@@ -106,12 +106,13 @@ export class ApiService {
     return firstValueFrom(this.http.delete(`${API_BASE}/i18n/translations/${id}`));
   }
 
-  listData(entityName: string, opts: { page?: number; size?: number; search?: string; sortBy?: string; sortDir?: string; filters?: Record<string, string> } = {}): Promise<PagedResponse> {
+  listData(entityName: string, opts: { page?: number; size?: number; search?: string; searchFields?: string[]; sortBy?: string; sortDir?: string; filters?: Record<string, string> } = {}): Promise<PagedResponse> {
     let params = new HttpParams()
       .set('page', String(opts.page ?? 0))
       .set('size', String(opts.size ?? 50))
       .set('sortDir', opts.sortDir ?? 'desc');
     if (opts.search) params = params.set('search', opts.search);
+    if (opts.searchFields?.length) params = params.set('searchFields', opts.searchFields.join(','));
     if (opts.sortBy) params = params.set('sortBy', opts.sortBy);
     if (opts.filters) {
       for (const [k, v] of Object.entries(opts.filters)) {

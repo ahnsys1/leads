@@ -46,6 +46,7 @@ public class DynamicDataService {
                                     int page,
                                     int size,
                                     String search,
+                                    String searchFields,
                                     String sortBy,
                                     String sortDir,
                                     Map<String, String> exactFilters) {
@@ -56,26 +57,36 @@ public class DynamicDataService {
         validCols.add("id");
         validCols.add("created_at");
         validCols.add("updated_at");
-        List<String> searchableCols = new ArrayList<>();
+        List<String> allFieldCols = new ArrayList<>();
         for (Map<String, Object> f : fields) {
             String col = deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
             validCols.add(col);
-            String type = String.valueOf(f.get("dataType")).toUpperCase();
-            if (List.of("STRING", "TEXT", "EMAIL", "PHONE", "ENUM").contains(type)) {
-                searchableCols.add(col);
+            allFieldCols.add(col);
+        }
+
+        List<String> targetSearchCols = new ArrayList<>();
+        if (searchFields != null && !searchFields.isBlank()) {
+            for (String raw : searchFields.split(",")) {
+                String col = raw.trim().toLowerCase();
+                if (!col.isEmpty() && validCols.contains(col) && !targetSearchCols.contains(col)) {
+                    targetSearchCols.add(col);
+                }
             }
+        }
+        if (targetSearchCols.isEmpty()) {
+            targetSearchCols = allFieldCols;
         }
 
         List<Object> params = new ArrayList<>();
         List<String> where = new ArrayList<>();
-        if (search != null && !search.isBlank() && !searchableCols.isEmpty()) {
+        if (search != null && !search.isBlank() && !targetSearchCols.isEmpty()) {
             String pattern = "%" + search.trim() + "%";
-            String or = searchableCols.stream()
+            String or = targetSearchCols.stream()
                     .map(c -> "CAST(" + c + " AS TEXT) ILIKE ?")
                     .reduce((a, b) -> a + " OR " + b)
                     .orElse("");
             where.add("(" + or + ")");
-            for (int i = 0; i < searchableCols.size(); i++) params.add(pattern);
+            for (int i = 0; i < targetSearchCols.size(); i++) params.add(pattern);
         }
         if (exactFilters != null) {
             for (Map.Entry<String, String> e : exactFilters.entrySet()) {
