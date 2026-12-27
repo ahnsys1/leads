@@ -44,21 +44,100 @@ import { TranslatePipe } from '../../shared/translate.pipe';
             }
           </div>
 
-          <div class="series">
-            @for (row of r.series; track row.label) {
-              <div class="series-row">
-                <div class="series-top">
-                  <strong>{{ row.label }}</strong>
-                  <span>{{ row.value | number:'1.0-2' }}</span>
+          @if (!(r.series?.length)) {
+            <div class="muted">{{ 'reports.no_data' | t:'Žádná data' }}</div>
+          } @else {
+            @switch (chartType(r)) {
+              @case ('PIE') {
+                <div class="pie-layout">
+                  <div class="pie-chart" [style.background]="pieGradient(r)">
+                    <div class="pie-hole">
+                      <span class="pie-total-val">{{ total(r) | number:'1.0-2' }}</span>
+                      <span class="pie-total-lbl">{{ r.metricType }}</span>
+                    </div>
+                  </div>
+                  <div class="pie-legend">
+                    @for (row of r.series; track row.label; let i = $index) {
+                      <div class="pie-legend-row">
+                        <span class="pie-swatch" [style.background]="sliceColor(i)"></span>
+                        <span class="pie-label">{{ row.label }}</span>
+                        <strong class="pie-val">{{ row.value | number:'1.0-2' }}</strong>
+                        <span class="muted pie-pct">{{ sharePct(r, row.value) | number:'1.0-1' }} %</span>
+                      </div>
+                    }
+                  </div>
                 </div>
-                <div class="bar-bg">
-                  <div class="bar-fill" [style.width.%]="pct(r, row.value)"></div>
+              }
+              @case ('KPI') {
+                <div class="kpi-view">
+                  <div class="kpi-main">
+                    <div class="kpi-value">{{ kpiValue(r) | number:'1.0-2' }}</div>
+                    <div class="kpi-label">{{ kpiLabel(r) }}</div>
+                  </div>
+                  @if (r.series.length > 1) {
+                    <div class="kpi-breakdown">
+                      @for (row of r.series; track row.label) {
+                        <div class="kpi-item">
+                          <span class="muted">{{ row.label }}</span>
+                          <strong>{{ row.value | number:'1.0-2' }}</strong>
+                        </div>
+                      }
+                    </div>
+                  }
                 </div>
-              </div>
-            } @empty {
-              <div class="muted">{{ 'reports.no_data' | t:'Žádná data' }}</div>
+              }
+              @case ('TABLE') {
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Skupina</th>
+                        <th class="text-right">Hodnota</th>
+                        @if (showShare(r)) {
+                          <th class="text-right">Podíl</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of r.series; track row.label) {
+                        <tr>
+                          <td><strong>{{ row.label }}</strong></td>
+                          <td class="text-right mono">{{ row.value | number:'1.0-2' }}</td>
+                          @if (showShare(r)) {
+                            <td class="text-right muted mono">{{ sharePct(r, row.value) | number:'1.0-1' }} %</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                    @if (r.series.length > 1 && showShare(r)) {
+                      <tfoot>
+                        <tr>
+                          <td><strong>Celkem</strong></td>
+                          <td class="text-right mono"><strong>{{ total(r) | number:'1.0-2' }}</strong></td>
+                          <td class="text-right muted mono">100 %</td>
+                        </tr>
+                      </tfoot>
+                    }
+                  </table>
+                </div>
+              }
+              @default {
+                <div class="series">
+                  @for (row of r.series; track row.label) {
+                    <div class="series-row">
+                      <div class="series-top">
+                        <strong>{{ row.label }}</strong>
+                        <span>{{ row.value | number:'1.0-2' }}</span>
+                      </div>
+                      <div class="bar-bg">
+                        <div class="bar-fill" [style.width.%]="pct(r, row.value)"></div>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
             }
-          </div>
+          }
         </div>
       }
     </div>
@@ -68,9 +147,50 @@ import { TranslatePipe } from '../../shared/translate.pipe';
     .series-top { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
     .bar-bg { height: 9px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
     .bar-fill { height: 100%; background: var(--primary); border-radius: 999px; min-width: 2%; }
+
+    .pie-layout { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    .pie-chart {
+      position: relative; width: 150px; height: 150px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+    }
+    .pie-hole {
+      width: 78px; height: 78px; border-radius: 50%; background: var(--surface);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); text-align: center; padding: 4px;
+    }
+    .pie-total-val { font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.1; }
+    .pie-total-lbl { font-size: 10px; font-weight: 600; color: var(--text-muted); margin-top: 2px; }
+    .pie-legend { flex: 1; min-width: 170px; display: flex; flex-direction: column; gap: 7px; }
+    .pie-legend-row { display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 8px; font-size: 13px; }
+    .pie-swatch { width: 12px; height: 12px; border-radius: 3px; }
+    .pie-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pie-val { font-variant-numeric: tabular-nums; }
+    .pie-pct { font-size: 12px; min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+
+    .kpi-view { display: flex; flex-direction: column; gap: 14px; }
+    .kpi-main {
+      background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;
+      padding: 18px 20px; text-align: center;
+    }
+    .kpi-value { font-size: 36px; font-weight: 700; color: var(--primary); line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .kpi-label { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-breakdown { display: flex; flex-wrap: wrap; gap: 8px; }
+    .kpi-item {
+      flex: 1; min-width: 110px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px;
+      background: var(--surface);
+    }
+
+    tfoot td { border-top: 2px solid var(--border-strong); background: var(--surface-alt); }
   `]
 })
 export class ReportsComponent implements OnInit {
+  private readonly palette = [
+    '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#dc2626',
+    '#0891b2', '#ea580c', '#4f46e5', '#0d9488', '#db2777'
+  ];
+
   results = signal<any[]>([]);
   screen = signal<any>(null);
   error = signal('');
@@ -95,6 +215,66 @@ export class ReportsComponent implements OnInit {
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Nepodařilo se načíst reporty.');
     }
+  }
+
+  chartType(report: any): string {
+    return String(report?.chartType || 'BAR').toUpperCase();
+  }
+
+  sliceColor(index: number): string {
+    return this.palette[index % this.palette.length];
+  }
+
+  total(report: any): number {
+    return (report?.series ?? []).reduce((sum: number, row: any) => sum + Math.max(0, Number(row.value || 0)), 0);
+  }
+
+  showShare(report: any): boolean {
+    return String(report?.metricType || 'COUNT').toUpperCase() !== 'AVG';
+  }
+
+  sharePct(report: any, val: any): number {
+    const sum = this.total(report);
+    if (sum <= 0) return 0;
+    return (Math.max(0, Number(val || 0)) / sum) * 100;
+  }
+
+  pieGradient(report: any): string {
+    const rows = report?.series ?? [];
+    const sum = this.total(report);
+    if (sum <= 0) {
+      return '#e2e8f0';
+    }
+    let acc = 0;
+    const stops = rows.map((row: any, i: number) => {
+      const v = Math.max(0, Number(row.value || 0));
+      const start = (acc / sum) * 100;
+      acc += v;
+      const end = (acc / sum) * 100;
+      return `${this.sliceColor(i)} ${start}% ${end}%`;
+    });
+    return `conic-gradient(${stops.join(', ')})`;
+  }
+
+  kpiValue(report: any): number {
+    const rows = report?.series ?? [];
+    if (rows.length === 1) {
+      return Number(rows[0].value || 0);
+    }
+    if (String(report?.metricType || 'COUNT').toUpperCase() === 'AVG' && rows.length > 0) {
+      const sum = rows.reduce((s: number, r: any) => s + Number(r.value || 0), 0);
+      return sum / rows.length;
+    }
+    return this.total(report);
+  }
+
+  kpiLabel(report: any): string {
+    const rows = report?.series ?? [];
+    if (rows.length === 1) {
+      return rows[0].label;
+    }
+    const metric = String(report?.metricType || 'COUNT').toUpperCase();
+    return metric === 'AVG' ? 'Průměr' : 'Celkem';
   }
 
   pct(report: any, val: any): number {
