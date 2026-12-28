@@ -397,6 +397,21 @@ public class MetadataService {
             }
         }
 
+        // If field is marked UNIQUE, ensure UNIQUE validation rule exists
+        if (uniqueValue) {
+            Boolean uniqueRuleExists = jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM meta_validation_rules WHERE entity_id = ?::uuid AND field_name = ? AND rule_type = 'UNIQUE')",
+                    Boolean.class, entityId, fieldName
+            );
+            if (!Boolean.TRUE.equals(uniqueRuleExists)) {
+                jdbc.update(
+                        "INSERT INTO meta_validation_rules (entity_id, field_name, rule_type, rule_value, error_message, active) " +
+                                "VALUES (?::uuid, ?, 'UNIQUE', NULL, ?, TRUE)",
+                        entityId, fieldName, "Hodnota pole '" + displayName + "' musí být unikátní."
+                );
+            }
+        }
+
         jdbc.update("UPDATE meta_entities SET updated_at = NOW() WHERE id = ?::uuid", entityId);
         return getEntityBundle(entityName);
     }

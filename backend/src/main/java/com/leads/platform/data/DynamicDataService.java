@@ -57,17 +57,22 @@ public class DynamicDataService {
         validCols.add("id");
         validCols.add("created_at");
         validCols.add("updated_at");
+        Map<String, String> fieldToCol = new LinkedHashMap<>();
         List<String> allFieldCols = new ArrayList<>();
         for (Map<String, Object> f : fields) {
             String col = deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
+            String fieldName = String.valueOf(f.get("fieldName")).trim().toLowerCase();
             validCols.add(col);
             allFieldCols.add(col);
+            fieldToCol.put(fieldName, col);
+            fieldToCol.put(col, col);
         }
 
         List<String> targetSearchCols = new ArrayList<>();
         if (searchFields != null && !searchFields.isBlank()) {
             for (String raw : searchFields.split(",")) {
-                String col = raw.trim().toLowerCase();
+                String key = raw.trim().toLowerCase();
+                String col = fieldToCol.getOrDefault(key, key);
                 if (!col.isEmpty() && validCols.contains(col) && !targetSearchCols.contains(col)) {
                     targetSearchCols.add(col);
                 }
@@ -285,6 +290,13 @@ public class DynamicDataService {
                           List<Map<String, Object>> rules,
                           Map<String, Object> data,
                           String excludeId) {
+        Map<String, String> fieldToCol = new LinkedHashMap<>();
+        for (Map<String, Object> f : fields) {
+            String fn = String.valueOf(f.get("fieldName"));
+            String col = deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
+            fieldToCol.put(fn, col);
+        }
+
         Map<String, String> errors = new LinkedHashMap<>();
         for (Map<String, Object> rule : rules) {
             if (Boolean.FALSE.equals(rule.get("active"))) continue;
@@ -344,22 +356,44 @@ public class DynamicDataService {
                 }
                 case "UNIQUE" -> {
                     if (!strVal.isEmpty()) {
-                        String col = deployer.sanitizeIdent(fn, "fieldName");
-                        String sql = excludeId == null
-                                ? "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE CAST(" + col + " AS TEXT) = ?)"
-                                : "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE CAST(" + col + " AS TEXT) = ? AND id <> ?::uuid)";
-                        Boolean exists = excludeId == null
-                                ? jdbc.queryForObject(sql, Boolean.class, strVal)
-                                : jdbc.queryForObject(sql, Boolean.class, strVal, excludeId);
-                        if (Boolean.TRUE.equals(exists)) errors.putIfAbsent(fn, msg);
+                        String col = fieldToCol.getOrDefault(fn, deployer.sanitizeIdent(fn, "fieldName"));
+                        if (valueExists(table, col, strVal, excludeId)) {
+                            errors.putIfAbsent(fn, msg);
+                        }
                     }
                 }
                 default -> {}
             }
         }
+
+        // Enforce meta_fields.unique_value even if no explicit UNIQUE validation rule exists
+        for (Map<String, Object> f : fields) {
+            if (!Boolean.TRUE.equals(f.get("uniqueValue"))) continue;
+            String fn = String.valueOf(f.get("fieldName"));
+            if (errors.containsKey(fn)) continue;
+            Object raw = data.get(fn);
+            String strVal = raw != null ? String.valueOf(raw).trim() : "";
+            if (strVal.isEmpty()) continue;
+            String col = fieldToCol.get(fn);
+            if (valueExists(table, col, strVal, excludeId)) {
+                String displayName = f.get("displayName") != null ? String.valueOf(f.get("displayName")) : fn;
+                errors.putIfAbsent(fn, "Hodnota pole '" + displayName + "' musí být unikátní.");
+            }
+        }
+
         if (!errors.isEmpty()) {
             throw ApiException.validation("Formulář obsahuje neplatné údaje.", errors);
         }
+    }
+
+    private boolean valueExists(String table, String col, String strVal, String excludeId) {
+        String sql = excludeId == null
+                ? "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE CAST(" + col + " AS TEXT) = ?)"
+                : "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE CAST(" + col + " AS TEXT) = ? AND id <> ?::uuid)";
+        Boolean exists = excludeId == null
+                ? jdbc.queryForObject(sql, Boolean.class, strVal)
+                : jdbc.queryForObject(sql, Boolean.class, strVal, excludeId);
+        return Boolean.TRUE.equals(exists);
     }
 
     private Object convertValue(Object raw, String dataType) {

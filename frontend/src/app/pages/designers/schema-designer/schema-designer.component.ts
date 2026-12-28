@@ -1,4 +1,4 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../core/api.service';
@@ -142,7 +142,7 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                   </thead>
                   <tbody>
                     @for (f of ent.fields; track f.id) {
-                      <tr>
+                      <tr [class.editing-row]="editingFieldName() === f.fieldName">
                         <td class="mono">{{ f.fieldName }}</td>
                         <td><span class="badge badge-blue">{{ f.dataType }}</span></td>
                         <td>{{ f.displayName }}</td>
@@ -161,7 +161,7 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                 </table>
               </div>
 
-              <div class="add-box mt-3" [class.editing-box]="!!editingFieldName()">
+              <div #fieldEditor class="add-box mt-3" [class.editing-box]="!!editingFieldName()">
                 <div class="flex justify-between items-center mb-2">
                   <h4>{{ editingFieldName() ? 'Upravit sloupec: ' + editingFieldName() : 'Přidat / upravit sloupec' }}</h4>
                   @if (editingFieldName()) {
@@ -173,7 +173,7 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                     <label>Název pole</label>
                     <input [(ngModel)]="newField.fieldName" [disabled]="!!editingFieldName()" placeholder="priority" />
                   </div>
-                  <div class="field"><label>Popisek</label><input [(ngModel)]="newField.displayName" placeholder="Priorita" /></div>
+                  <div class="field"><label>Popisek</label><input #displayNameInput [(ngModel)]="newField.displayName" placeholder="Priorita" /></div>
                   <div class="field">
                     <label>Datový typ</label>
                     <select [(ngModel)]="newField.dataType">
@@ -347,6 +347,7 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
     .ent-btn.active { border-color: var(--primary); background: var(--primary-soft); }
     .add-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
     .editing-box { border-color: var(--primary); background: var(--primary-soft); }
+    .editing-row td { background: var(--primary-soft); }
     .inline-chk { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; font-weight: 500; }
     .inline-chk input { width: auto; }
     .ddl-box { background: #0f172a; color: #86efac; padding: 12px; border-radius: 8px; margin: 0; font-size: 12px; }
@@ -354,6 +355,9 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
   `]
 })
 export class SchemaDesignerComponent implements OnInit {
+  @ViewChild('fieldEditor') fieldEditor?: ElementRef<HTMLElement>;
+  @ViewChild('displayNameInput') displayNameInput?: ElementRef<HTMLInputElement>;
+
   entities = signal<MetaEntityBundle[]>([]);
   selected = signal<MetaEntityBundle | null>(null);
   tab = signal<'fields' | 'relations' | 'validations' | 'versions'>('fields');
@@ -515,6 +519,10 @@ export class SchemaDesignerComponent implements OnInit {
     this.enumCsv = Array.isArray(f.enumOptions) ? f.enumOptions.join(', ') : '';
     this.error.set('');
     this.message.set('');
+    setTimeout(() => {
+      this.fieldEditor?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      this.displayNameInput?.nativeElement.focus({ preventScroll: true });
+    });
   }
 
   cancelEditField(): void {

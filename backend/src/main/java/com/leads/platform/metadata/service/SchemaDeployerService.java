@@ -75,13 +75,44 @@ public class SchemaDeployerService {
             }
         }
 
-        // Indexes
+        // Indexes and UNIQUE constraints
         for (Map<String, Object> f : fields) {
+            String col = sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
+            if ("id".equals(col) || "created_at".equals(col) || "updated_at".equals(col)) continue;
+
             if (Boolean.TRUE.equals(f.get("indexed"))) {
-                String col = sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
                 String idxName = sanitizeIdent("idx_" + table + "_" + col, "indexName");
                 jdbc.execute("CREATE INDEX IF NOT EXISTS " + idxName + " ON " + table + "(" + col + ")");
                 log.add("CREATE INDEX IF NOT EXISTS " + idxName);
+            }
+
+            String uqName = sanitizeIdent("uq_" + table + "_" + col, "uniqueConstraintName");
+            Boolean hasAnyUniqueOnCol = jdbc.queryForObject(
+                    "SELECT EXISTS (" +
+                            "  SELECT 1 FROM information_schema.table_constraints tc " +
+                            "  JOIN information_schema.key_column_usage kcu " +
+                            "    ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema AND tc.table_name = kcu.table_name " +
+                            "  WHERE tc.table_schema = 'public' AND tc.table_name = ? AND tc.constraint_type = 'UNIQUE' " +
+                            "    AND kcu.column_name = ? " +
+                            "    AND (SELECT COUNT(*) FROM information_schema.key_column_usage k2 " +
+                            "         WHERE k2.constraint_name = tc.constraint_name AND k2.table_schema = tc.table_schema AND k2.table_name = tc.table_name) = 1" +
+                            ")",
+                    Boolean.class, table, col
+            );
+            if (Boolean.TRUE.equals(f.get("uniqueValue"))) {
+                if (!Boolean.TRUE.equals(hasAnyUniqueOnCol)) {
+                    jdbc.execute("ALTER TABLE " + table + " ADD CONSTRAINT " + uqName + " UNIQUE (" + col + ")");
+                    log.add("ADD UNIQUE " + uqName + " (" + col + ")");
+                }
+            } else {
+                Boolean managedUqExists = jdbc.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM information_schema.table_constraints WHERE table_schema = 'public' AND table_name = ? AND constraint_name = ? AND constraint_type = 'UNIQUE')",
+                        Boolean.class, table, uqName
+                );
+                if (Boolean.TRUE.equals(managedUqExists)) {
+                    jdbc.execute("ALTER TABLE " + table + " DROP CONSTRAINT " + uqName);
+                    log.add("DROP UNIQUE " + uqName);
+                }
             }
         }
 
