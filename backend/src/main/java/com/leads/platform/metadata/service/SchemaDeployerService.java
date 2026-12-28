@@ -80,10 +80,31 @@ public class SchemaDeployerService {
             String col = sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
             if ("id".equals(col) || "created_at".equals(col) || "updated_at".equals(col)) continue;
 
+            String idxName = sanitizeIdent("idx_" + table + "_" + col, "indexName");
+            List<String> existingIdxNames = jdbc.queryForList(
+                    "SELECT ic.relname " +
+                            "FROM pg_index i " +
+                            "JOIN pg_class tc ON tc.oid = i.indrelid " +
+                            "JOIN pg_namespace ns ON ns.oid = tc.relnamespace " +
+                            "JOIN pg_class ic ON ic.oid = i.indexrelid " +
+                            "JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = i.indkey[0] " +
+                            "WHERE ns.nspname = 'public' AND tc.relname = ? " +
+                            "  AND i.indisprimary = FALSE AND i.indisunique = FALSE " +
+                            "  AND i.indnatts = 1 AND a.attname = ? " +
+                            "  AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = i.indexrelid)",
+                    String.class, table, col
+            );
             if (Boolean.TRUE.equals(f.get("indexed"))) {
-                String idxName = sanitizeIdent("idx_" + table + "_" + col, "indexName");
-                jdbc.execute("CREATE INDEX IF NOT EXISTS " + idxName + " ON " + table + "(" + col + ")");
-                log.add("CREATE INDEX IF NOT EXISTS " + idxName);
+                if (existingIdxNames.isEmpty()) {
+                    jdbc.execute("CREATE INDEX IF NOT EXISTS " + idxName + " ON " + table + "(" + col + ")");
+                    log.add("CREATE INDEX " + idxName + " (" + col + ")");
+                }
+            } else {
+                for (String existingIdx : existingIdxNames) {
+                    String safeIdx = sanitizeIdent(existingIdx, "indexName");
+                    jdbc.execute("DROP INDEX IF EXISTS " + safeIdx);
+                    log.add("DROP INDEX " + safeIdx);
+                }
             }
 
             String uqName = sanitizeIdent("uq_" + table + "_" + col, "uniqueConstraintName");
