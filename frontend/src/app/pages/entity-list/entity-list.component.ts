@@ -193,6 +193,8 @@ export class EntityListComponent implements OnInit {
           .map(col => meta.fields.find(f => f.fieldName === col))
           .filter((f): f is MetaField => !!f);
         this.searchFieldOptions.set(orderedSearch);
+      } else if (!Array.isArray(configuredSearchFields) && !meta.systemEntity) {
+        this.searchFieldOptions.set(meta.fields.filter(f => f.listVisible));
       } else {
         this.searchFieldOptions.set([]);
       }

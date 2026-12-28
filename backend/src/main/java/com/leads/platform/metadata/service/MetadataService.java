@@ -178,9 +178,48 @@ public class MetadataService {
 
         // Snapshot v1
         Map<String, Object> bundle = getEntityBundle(entityName);
+        createDefaultListScreen(entityName, pluralName, description, bundle);
         versions.createVersion("ENTITY", entityName, bundle, "Vytvoření entity " + displayName, false);
         audit.log("CREATE_ENTITY", "meta_entities", entityId.toString(), Map.of("entityName", entityName, "tableName", tableName));
         return bundle;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void createDefaultListScreen(String entityName,
+                                         String pluralName,
+                                         String description,
+                                         Map<String, Object> bundle) {
+        List<Map<String, Object>> entityFields = (List<Map<String, Object>>) bundle.get("fields");
+        List<String> listCols = new ArrayList<>();
+        if (entityFields != null) {
+            for (Map<String, Object> f : entityFields) {
+                if (bool(f.get("listVisible"))) {
+                    listCols.add(String.valueOf(f.get("fieldName")));
+                }
+            }
+            if (listCols.isEmpty()) {
+                for (Map<String, Object> f : entityFields) {
+                    listCols.add(String.valueOf(f.get("fieldName")));
+                }
+            }
+        }
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("pageSize", 20);
+        config.put("defaultSortBy", "created_at");
+        config.put("defaultSortDir", "desc");
+        config.put("showSearch", true);
+        config.put("showNewButton", true);
+        config.put("showDeleteButton", true);
+        config.put("columns", listCols);
+        config.put("search_fields", listCols);
+
+        jdbc.update(
+                "INSERT INTO meta_screens (screen_code, screen_type, entity_name, title, subtitle, config_json, status, current_version, created_by, updated_at) " +
+                        "VALUES (?, 'LIST', ?, ?, ?, ?::jsonb, 'PUBLISHED', 1, ?, NOW()) " +
+                        "ON CONFLICT (screen_code) DO NOTHING",
+                "list_" + entityName, entityName, pluralName, description,
+                json.toJson(config), AuditLogService.currentUsername()
+        );
     }
 
     @Transactional
