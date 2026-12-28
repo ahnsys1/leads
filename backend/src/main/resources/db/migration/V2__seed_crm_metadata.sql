@@ -8,7 +8,7 @@
 -- ----------------------------------------------------------------------------
 CREATE TABLE pipeline_stages (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    code            VARCHAR(50) NOT NULL UNIQUE,
+    code            VARCHAR(50) NOT NULL,
     name            VARCHAR(120) NOT NULL,
     sort_order      INT NOT NULL DEFAULT 10,
     probability     INT NOT NULL DEFAULT 10,
@@ -33,7 +33,6 @@ CREATE TABLE accounts (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_accounts_name ON accounts(name);
 
 CREATE TABLE contacts (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -43,15 +42,13 @@ CREATE TABLE contacts (
     email           VARCHAR(200),
     phone           VARCHAR(50),
     job_title       VARCHAR(120),
-    account_id      UUID REFERENCES accounts(id) ON DELETE SET NULL,
+    account_id      UUID,
     owner_username  VARCHAR(100),
     gdpr_consent    BOOLEAN NOT NULL DEFAULT FALSE,
     notes           TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_contacts_account ON contacts(account_id);
-CREATE INDEX idx_contacts_email ON contacts(email);
 
 CREATE TABLE leads (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -74,10 +71,6 @@ CREATE TABLE leads (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_leads_status ON leads(status);
-CREATE INDEX idx_leads_owner ON leads(owner_username);
-CREATE INDEX idx_leads_email ON leads(email);
-CREATE INDEX idx_leads_lead_number ON leads(lead_number);
 
 CREATE TABLE opportunities (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -87,18 +80,15 @@ CREATE TABLE opportunities (
     stage_code      VARCHAR(50) NOT NULL DEFAULT 'NEW',
     probability     INT NOT NULL DEFAULT 10,
     expected_close  DATE,
-    account_id      UUID REFERENCES accounts(id) ON DELETE SET NULL,
-    contact_id      UUID REFERENCES contacts(id) ON DELETE SET NULL,
-    source_lead_id  UUID REFERENCES leads(id) ON DELETE SET NULL,
+    account_id      UUID,
+    contact_id      UUID,
+    source_lead_id  UUID,
     owner_username  VARCHAR(100),
     lost_reason     VARCHAR(255),
     notes           TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_opp_stage ON opportunities(stage_code);
-CREATE INDEX idx_opp_account ON opportunities(account_id);
-CREATE INDEX idx_opp_owner ON opportunities(owner_username);
 
 CREATE TABLE activities (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -106,17 +96,14 @@ CREATE TABLE activities (
     activity_type   VARCHAR(40) NOT NULL DEFAULT 'CALL',
     status          VARCHAR(30) NOT NULL DEFAULT 'PLANNED',
     due_date        DATE,
-    lead_id         UUID REFERENCES leads(id) ON DELETE CASCADE,
-    opportunity_id  UUID REFERENCES opportunities(id) ON DELETE CASCADE,
-    account_id      UUID REFERENCES accounts(id) ON DELETE SET NULL,
+    lead_id         UUID,
+    opportunity_id  UUID,
+    account_id      UUID,
     owner_username  VARCHAR(100),
     description     TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_act_lead ON activities(lead_id);
-CREATE INDEX idx_act_opp ON activities(opportunity_id);
-CREATE INDEX idx_act_due ON activities(due_date);
 
 -- ----------------------------------------------------------------------------
 -- 2. RBAC Modules & Roles
@@ -183,12 +170,12 @@ WHERE r.code = 'ANALYST'
 -- 3. Metadata: Entities
 -- ----------------------------------------------------------------------------
 INSERT INTO meta_entities (entity_name, table_name, display_name, plural_name, description, module_code, icon, display_field, status, deployed, system_entity, current_version, created_by) VALUES
-('pipeline_stage', 'pipeline_stages', 'Fáze pipeline', 'Fáze pipeline', 'Fáze obchodní pipeline s pravděpodobností uzavření', 'pipeline_stages', 'list',      'name',      'PUBLISHED', TRUE, TRUE, 1, 'system'),
-('account',        'accounts',        'Firma',         'Firmy',         'Obchodní společnosti a zákazníci',                   'accounts',        'building',  'name',      'PUBLISHED', TRUE, TRUE, 1, 'system'),
-('contact',        'contacts',        'Kontakt',       'Kontakty',      'Kontaktní osoby u firem',                            'contacts',        'users',     'full_name', 'PUBLISHED', TRUE, TRUE, 1, 'system'),
-('lead',           'leads',           'Lead',          'Leady',         'Potenciální obchodní poptávky před kvalifikací',     'leads',           'target',    'title',     'PUBLISHED', TRUE, TRUE, 1, 'system'),
-('opportunity',    'opportunities',   'Příležitost',   'Příležitosti',  'Kvalifikované obchodní příležitosti v pipeline',     'opportunities',   'briefcase', 'name',      'PUBLISHED', TRUE, TRUE, 1, 'system'),
-('activity',       'activities',      'Aktivita',      'Aktivity',      'Hovory, e-maily, schůzky a úkoly',                   'activities',      'calendar',  'subject',   'PUBLISHED', TRUE, TRUE, 1, 'system');
+('pipeline_stage', 'pipeline_stages', 'Fáze pipeline', 'Fáze pipeline', 'Fáze obchodní pipeline s pravděpodobností uzavření', 'pipeline_stages', 'list',      'name',      'PUBLISHED', FALSE, TRUE, 1, 'system'),
+('account',        'accounts',        'Firma',         'Firmy',         'Obchodní společnosti a zákazníci',                   'accounts',        'building',  'name',      'PUBLISHED', FALSE, TRUE, 1, 'system'),
+('contact',        'contacts',        'Kontakt',       'Kontakty',      'Kontaktní osoby u firem',                            'contacts',        'users',     'full_name', 'PUBLISHED', FALSE, TRUE, 1, 'system'),
+('lead',           'leads',           'Lead',          'Leady',         'Potenciální obchodní poptávky před kvalifikací',     'leads',           'target',    'title',     'PUBLISHED', FALSE, TRUE, 1, 'system'),
+('opportunity',    'opportunities',   'Příležitost',   'Příležitosti',  'Kvalifikované obchodní příležitosti v pipeline',     'opportunities',   'briefcase', 'name',      'PUBLISHED', FALSE, TRUE, 1, 'system'),
+('activity',       'activities',      'Aktivita',      'Aktivity',      'Hovory, e-maily, schůzky a úkoly',                   'activities',      'calendar',  'subject',   'PUBLISHED', FALSE, TRUE, 1, 'system');
 
 -- ----------------------------------------------------------------------------
 -- 4. Metadata: Fields
