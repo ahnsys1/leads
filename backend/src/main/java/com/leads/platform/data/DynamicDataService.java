@@ -58,14 +58,17 @@ public class DynamicDataService {
         validCols.add("created_at");
         validCols.add("updated_at");
         Map<String, String> fieldToCol = new LinkedHashMap<>();
+        Map<String, String> colToType = new LinkedHashMap<>();
         List<String> allFieldCols = new ArrayList<>();
         for (Map<String, Object> f : fields) {
             String col = deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");
             String fieldName = String.valueOf(f.get("fieldName")).trim().toLowerCase();
+            String dataType = f.get("dataType") != null ? String.valueOf(f.get("dataType")).trim().toUpperCase() : "";
             validCols.add(col);
             allFieldCols.add(col);
             fieldToCol.put(fieldName, col);
             fieldToCol.put(col, col);
+            colToType.put(col, dataType);
         }
 
         List<String> targetSearchCols = new ArrayList<>();
@@ -85,13 +88,27 @@ public class DynamicDataService {
         List<Object> params = new ArrayList<>();
         List<String> where = new ArrayList<>();
         if (search != null && !search.isBlank() && !targetSearchCols.isEmpty()) {
-            String pattern = "%" + search.trim() + "%";
-            String or = targetSearchCols.stream()
-                    .map(c -> "CAST(" + c + " AS TEXT) ILIKE ?")
-                    .reduce((a, b) -> a + " OR " + b)
-                    .orElse("");
-            where.add("(" + or + ")");
-            for (int i = 0; i < targetSearchCols.size(); i++) params.add(pattern);
+            String trimmedSearch = search.trim();
+            String pattern = "%" + trimmedSearch + "%";
+            List<String> orParts = new ArrayList<>();
+            for (String col : targetSearchCols) {
+                String dataType = colToType.getOrDefault(col, "");
+                if (isNumericType(dataType)) {
+                    Object numericVal = parseNumericValue(trimmedSearch, dataType);
+                    if (numericVal != null) {
+                        orParts.add(col + " = ?");
+                        params.add(numericVal);
+                    }
+                } else {
+                    orParts.add("CAST(" + col + " AS TEXT) ILIKE ?");
+                    params.add(pattern);
+                }
+            }
+            if (orParts.isEmpty()) {
+                where.add("1 = 0");
+            } else {
+                where.add("(" + String.join(" OR ", orParts) + ")");
+            }
         }
         if (exactFilters != null) {
             for (Map.Entry<String, String> e : exactFilters.entrySet()) {
@@ -396,6 +413,22 @@ public class DynamicDataService {
         return Boolean.TRUE.equals(exists);
     }
 
+    private boolean isNumericType(String dataType) {
+        return "INTEGER".equals(dataType) || "BIGINT".equals(dataType) || "DECIMAL".equals(dataType);
+    }
+
+    private Object parseNumericValue(String value, String dataType) {
+        try {
+            return switch (dataType) {
+                case "INTEGER" -> Integer.valueOf(value);
+                case "BIGINT" -> Long.valueOf(value);
+                default -> new BigDecimal(value);
+            };
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private Object convertValue(Object raw, String dataType) {
         if (raw == null) return null;
         String s = String.valueOf(raw).trim();
@@ -404,6 +437,7 @@ public class DynamicDataService {
         }
         return switch (dataType.toUpperCase()) {
             case "INTEGER" -> Integer.parseInt(s);
+            case "BIGINT" -> Long.parseLong(s);
             case "DECIMAL" -> new BigDecimal(s);
             case "BOOLEAN" -> Boolean.TRUE.equals(raw) || "true".equalsIgnoreCase(s);
             case "DATE" -> Date.valueOf(LocalDate.parse(s.length() >= 10 ? s.substring(0, 10) : s));

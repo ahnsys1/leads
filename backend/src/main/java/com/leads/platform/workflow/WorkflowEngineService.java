@@ -168,6 +168,7 @@ public class WorkflowEngineService {
         }
         return switch (dataType) {
             case "INTEGER" -> Integer.parseInt(trimmed);
+            case "BIGINT" -> Long.parseLong(trimmed);
             case "DECIMAL" -> new java.math.BigDecimal(trimmed);
             case "BOOLEAN" -> "true".equalsIgnoreCase(trimmed) || "1".equals(trimmed);
             case "DATE" -> java.sql.Date.valueOf(LocalDate.parse(trimmed.length() >= 10 ? trimmed.substring(0, 10) : trimmed));

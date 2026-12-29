@@ -360,6 +360,7 @@ export class EntityFormComponent implements OnInit {
   inputType(dataType: string): string {
     switch (dataType) {
       case 'INTEGER':
+      case 'BIGINT':
       case 'DECIMAL': return 'number';
       case 'DATE': return 'date';
       case 'EMAIL': return 'email';

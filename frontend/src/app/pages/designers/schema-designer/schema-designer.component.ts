@@ -180,6 +180,7 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                       <option value="STRING">STRING</option>
                       <option value="TEXT">TEXT</option>
                       <option value="INTEGER">INTEGER</option>
+                      <option value="BIGINT">BIGINT</option>
                       <option value="DECIMAL">DECIMAL</option>
                       <option value="BOOLEAN">BOOLEAN</option>
                       <option value="DATE">DATE</option>

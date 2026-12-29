@@ -191,7 +191,7 @@ public class SchemaDeployerService {
         if (def != null && !String.valueOf(def).isBlank()) {
             String d = String.valueOf(def).trim();
             String type = String.valueOf(f.get("dataType")).toUpperCase();
-            if ("INTEGER".equals(type) || "DECIMAL".equals(type)) {
+            if ("INTEGER".equals(type) || "BIGINT".equals(type) || "DECIMAL".equals(type)) {
                 if (d.matches("^-?[0-9]+(\\.[0-9]+)?$")) sb.append(" DEFAULT ").append(d);
             } else if ("BOOLEAN".equals(type)) {
                 if ("true".equalsIgnoreCase(d) || "false".equalsIgnoreCase(d)) sb.append(" DEFAULT ").append(d.toUpperCase());
@@ -209,6 +209,7 @@ public class SchemaDeployerService {
             case "STRING", "EMAIL", "PHONE", "URL", "ENUM" -> "VARCHAR(" + len + ")";
             case "TEXT" -> "TEXT";
             case "INTEGER" -> "INT";
+            case "BIGINT" -> "BIGINT";
             case "DECIMAL" -> "NUMERIC(14,2)";
             case "BOOLEAN" -> "BOOLEAN";
             case "DATE" -> "DATE";
