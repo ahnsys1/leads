@@ -246,7 +246,7 @@ FROM meta_entities, (VALUES
     ('next_action_at',  'next_action_at',  'Termín dalšího kroku','DATE',    NULL, TRUE,  FALSE, NULL,  NULL,                                                     FALSE, TRUE,  TRUE,  FALSE, 130),
     ('converted',       'converted',       'Převedeno',           'BOOLEAN', NULL, FALSE, FALSE, 'false',NULL,                                                    FALSE, TRUE,  FALSE, TRUE,  140),
     ('notes',           'notes',           'Poznámky',            'TEXT',    NULL, TRUE,  FALSE, NULL,  NULL,                                                     FALSE, FALSE, TRUE,  FALSE, 150),
-    ('lead_number',     'lead_number',     'Číslo leadu',         'DECIMAL', NULL, FALSE,  TRUE, NULL,  NULL,                                                     TRUE,  TRUE,  TRUE,  TRUE, 1)
+    ('lead_number',     'lead_number',     'Číslo leadu',         'BIGINT', NULL, FALSE,  TRUE, NULL,  NULL,                                                     TRUE,  TRUE,  TRUE,  TRUE, 1)
 ) AS f(field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, sort_order)
 WHERE entity_name = 'lead';
 
