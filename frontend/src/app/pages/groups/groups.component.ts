@@ -106,6 +106,37 @@ import { AuthService } from '../../core/auth.service';
                 <button class="btn btn-sm btn-primary" (click)="saveLeads()">Uložit leady ({{ leadIds().size }})</button>
               }
             </div>
+            <div class="field lead-search">
+              <label for="lead-search">Hledat leady</label>
+              <div class="lead-search-controls">
+                <input id="lead-search"
+                       [(ngModel)]="leadSearch"
+                       (keydown.enter)="searchLeads()"
+                       placeholder="Název, firma, e-mail nebo číslo leadu" />
+                <button class="btn btn-sm btn-primary"
+                        (click)="searchLeads()"
+                        [disabled]="searchingLeads()">
+                  {{ searchingLeads() ? 'Hledám…' : 'Hledat' }}
+                </button>
+                @if (leadSearch) {
+                  <button class="btn btn-sm" (click)="clearLeadSearch()" [disabled]="searchingLeads()">Zrušit hledání</button>
+                }
+              </div>
+              <div class="muted small">Leady jsou řazeny od nejnovějších, 10 záznamů na stránku.</div>
+            </div>
+            <div class="lead-pagination" aria-label="Stránkování leadů">
+              <button class="btn btn-sm"
+                      (click)="goToLeadPage(leadPage() - 1)"
+                      [disabled]="leadPage() === 0 || searchingLeads()">
+                Novější
+              </button>
+              <span>Strana {{ leadPage() + 1 }} z {{ leadPageCount }} · {{ leadTotal() }} leadů</span>
+              <button class="btn btn-sm"
+                      (click)="goToLeadPage(leadPage() + 1)"
+                      [disabled]="leadPage() + 1 >= leadPageCount || searchingLeads()">
+                Starší
+              </button>
+            </div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
@@ -155,6 +186,11 @@ import { AuthService } from '../../core/auth.service';
     .pt-border { border-top: 1px solid var(--border); padding-top: 14px; }
     .section-block { border-top: 1px solid var(--border); padding-top: 14px; }
     .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .lead-search { margin-bottom: 10px; }
+    .lead-search-controls { display: flex; gap: 8px; margin-bottom: 4px; }
+    .lead-search-controls input { flex: 1; min-width: 0; }
+    .lead-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .lead-pagination span { color: var(--text-muted); font-size: 12px; text-align: center; }
     .chip-grid { display: flex; flex-wrap: wrap; gap: 8px; }
     .chip-item {
       display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
@@ -171,11 +207,20 @@ export class GroupsComponent implements OnInit {
   selectedGroup = signal<any>(null);
   memberIds = signal<Set<string>>(new Set());
   leadIds = signal<Set<string>>(new Set());
+  leadPage = signal(0);
+  leadTotal = signal(0);
+  searchingLeads = signal(false);
   error = signal('');
   message = signal('');
 
   newGroup = { name: '', description: '' };
   editGroup = { name: '', description: '' };
+  leadSearch = '';
+  readonly leadPageSize = 10;
+
+  get leadPageCount(): number {
+    return Math.max(1, Math.ceil(this.leadTotal() / this.leadPageSize));
+  }
 
   constructor(private api: ApiService, public auth: AuthService) {}
 
@@ -186,20 +231,19 @@ export class GroupsComponent implements OnInit {
   async loadAll(selectId?: string): Promise<void> {
     this.error.set('');
     try {
-      const [groups, users, leads] = await Promise.all([
+      const [groups, users] = await Promise.all([
         this.api.listGroups(),
-        this.api.listGroupUsers().catch(() => []),
-        this.api.lookup('lead').catch(() => [])
+        this.api.listGroupUsers().catch(() => [])
       ]);
       this.groups.set(groups);
       this.users.set(users);
-      this.allLeads.set(leads);
       const targetId = selectId ?? this.selectedGroup()?.id ?? groups[0]?.id;
       if (targetId && groups.some(g => g.id === targetId)) {
         await this.selectGroup(targetId);
       } else {
         this.selectedGroup.set(null);
       }
+      await this.loadLeadPage(this.leadPage(), this.leadSearch);
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Nepodařilo se načíst skupiny.');
     }
@@ -296,6 +340,44 @@ export class GroupsComponent implements OnInit {
     if (next.has(leadId)) next.delete(leadId);
     else next.add(leadId);
     this.leadIds.set(next);
+  }
+
+  async searchLeads(): Promise<void> {
+    await this.loadLeadPage(0, this.leadSearch);
+  }
+
+  async goToLeadPage(page: number): Promise<void> {
+    if (page < 0 || page >= this.leadPageCount) return;
+    await this.loadLeadPage(page, this.leadSearch);
+  }
+
+  private async loadLeadPage(page: number, search: string): Promise<void> {
+    this.error.set('');
+    this.searchingLeads.set(true);
+    try {
+      const result = await this.api.listData('lead', {
+        page,
+        size: this.leadPageSize,
+        search,
+        sortBy: 'created_at',
+        sortDir: 'desc'
+      });
+      this.allLeads.set(result.content.map((lead: any) => ({
+        value: String(lead.id),
+        label: String(lead.title ?? lead.id)
+      })));
+      this.leadPage.set(result.page);
+      this.leadTotal.set(result.totalElements);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Nepodařilo se načíst leady.');
+    } finally {
+      this.searchingLeads.set(false);
+    }
+  }
+
+  async clearLeadSearch(): Promise<void> {
+    this.leadSearch = '';
+    await this.searchLeads();
   }
 
   async saveLeads(): Promise<void> {

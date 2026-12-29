@@ -48,8 +48,9 @@ public class DynamicDataController {
     }
 
     @GetMapping("/data/{entityName}/lookup")
-    public List<Map<String, Object>> lookup(@PathVariable String entityName) {
-        return data.lookup(entityName);
+    public List<Map<String, Object>> lookup(@PathVariable String entityName,
+                                            @RequestParam(required = false) String search) {
+        return data.lookup(entityName, search);
     }
 
     @GetMapping("/data/{entityName}/{id}")

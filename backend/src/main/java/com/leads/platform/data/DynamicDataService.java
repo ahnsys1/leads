@@ -134,6 +134,7 @@ public class DynamicDataService {
 
         String orderCol = (sortBy != null && validCols.contains(sortBy)) ? sortBy : "created_at";
         String orderDir = "asc".equalsIgnoreCase(sortDir) ? "ASC" : "DESC";
+        String tieBreakOrder = "lead".equals(entityName) && "created_at".equals(orderCol) ? ", id " + orderDir : "";
 
         Long total = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM " + table + whereSql,
@@ -144,7 +145,7 @@ public class DynamicDataService {
         dataParams.add(safeSize);
         dataParams.add(offset);
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT * FROM " + table + whereSql + " ORDER BY " + orderCol + " " + orderDir + " LIMIT ? OFFSET ?",
+                "SELECT * FROM " + table + whereSql + " ORDER BY " + orderCol + " " + orderDir + tieBreakOrder + " LIMIT ? OFFSET ?",
                 dataParams.toArray()
         );
 
@@ -283,22 +284,35 @@ public class DynamicDataService {
         return Map.of("deleted", true, "id", id);
     }
 
-    public List<Map<String, Object>> lookup(String entityName) {
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> lookup(String entityName, String search) {
         Map<String, Object> bundle = meta.getEntityBundle(entityName);
         String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
         String displayField = deployer.sanitizeIdent(String.valueOf(bundle.get("displayField")), "displayField");
+        List<Object> params = new ArrayList<>();
+        List<String> where = new ArrayList<>();
+        if (search != null && !search.isBlank()) {
+            List<String> searchConditions = new ArrayList<>();
+            for (Map<String, Object> field : (List<Map<String, Object>>) bundle.get("fields")) {
+                String column = deployer.sanitizeIdent(String.valueOf(field.get("columnName")), "columnName");
+                searchConditions.add("CAST(" + column + " AS TEXT) ILIKE ?");
+                params.add("%" + search.trim() + "%");
+            }
+            if (!searchConditions.isEmpty()) {
+                where.add("(" + String.join(" OR ", searchConditions) + ")");
+            }
+        }
         if ("lead".equals(entityName) && !perms.canSeeAllLeads()) {
             String username = AuditLogService.currentUsername();
-            return jdbc.queryForList(
-                    "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
-                            "FROM " + table + " WHERE " + perms.leadVisibilitySql(table) +
-                            " ORDER BY " + displayField + " LIMIT 200",
-                    username, username
-            );
+            where.add(perms.leadVisibilitySql(table));
+            params.add(username);
+            params.add(username);
         }
+        String whereSql = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
         return jdbc.queryForList(
                 "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
-                        "FROM " + table + " ORDER BY " + displayField + " LIMIT 200"
+                        "FROM " + table + whereSql + " ORDER BY " + displayField + " LIMIT 200",
+                params.toArray()
         );
     }
 

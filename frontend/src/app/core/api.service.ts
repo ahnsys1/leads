@@ -133,8 +133,9 @@ export class ApiService {
   deleteRecord(entityName: string, id: string): Promise<any> {
     return firstValueFrom(this.http.delete(`${API_BASE}/data/${entityName}/${id}`));
   }
-  lookup(entityName: string): Promise<Array<{ value: string; label: string }>> {
-    return firstValueFrom(this.http.get<Array<{ value: string; label: string }>>(`${API_BASE}/data/${entityName}/lookup`));
+  lookup(entityName: string, search?: string): Promise<Array<{ value: string; label: string }>> {
+    const params = search?.trim() ? new HttpParams().set('search', search.trim()) : undefined;
+    return firstValueFrom(this.http.get<Array<{ value: string; label: string }>>(`${API_BASE}/data/${entityName}/lookup`, { params }));
   }
   convertLead(leadId: string, opportunityName?: string): Promise<any> {
     return firstValueFrom(this.http.post(`${API_BASE}/leads/${leadId}/convert`, { opportunityName }));
