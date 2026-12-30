@@ -204,6 +204,27 @@ export class ApiService {
     return firstValueFrom(this.http.put(`${API_BASE}/rbac/users/${userId}/roles`, { roles }));
   }
 
+  // Users Administration
+  listAdminUsers(search?: string): Promise<any[]> {
+    const params = search?.trim() ? new HttpParams().set('search', search.trim()) : undefined;
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/users`, { params }));
+  }
+  listAdminUserRoles(): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/users/roles`));
+  }
+  createAdminUser(body: { username: string; fullName: string; email: string; password: string; active: boolean; roles: string[] }): Promise<any> {
+    return firstValueFrom(this.http.post<any>(`${API_BASE}/users`, body));
+  }
+  updateAdminUser(userId: string, body: { fullName: string; email: string; active: boolean; roles: string[] }): Promise<any> {
+    return firstValueFrom(this.http.put<any>(`${API_BASE}/users/${userId}`, body));
+  }
+  resetAdminUserPassword(userId: string, password: string): Promise<any> {
+    return firstValueFrom(this.http.put<any>(`${API_BASE}/users/${userId}/password`, { password }));
+  }
+  deleteAdminUser(userId: string): Promise<any> {
+    return firstValueFrom(this.http.delete<any>(`${API_BASE}/users/${userId}`));
+  }
+
   // Groups (M:N: users <-> groups <-> leads)
   listGroups(): Promise<any[]> {
     return firstValueFrom(this.http.get<any[]>(`${API_BASE}/groups`));

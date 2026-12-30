@@ -72,6 +72,7 @@ public class MetadataService {
                         "       data_type AS \"dataType\", length, nullable, unique_value AS \"uniqueValue\", " +
                         "       default_value AS \"defaultValue\", enum_options::text AS \"enumOptionsJson\", indexed, " +
                         "       list_visible AS \"listVisible\", form_visible AS \"formVisible\", read_only AS \"readOnly\", " +
+                        "       read_only_on_update AS \"readOnlyOnUpdate\", " +
                         "       sort_order AS \"sortOrder\" " +
                         "FROM meta_fields WHERE entity_id = ?::uuid ORDER BY sort_order, field_name",
                 entityId
@@ -372,18 +373,19 @@ public class MetadataService {
         boolean listVisible = !Boolean.FALSE.equals(body.get("listVisible"));
         boolean formVisible = !Boolean.FALSE.equals(body.get("formVisible"));
         boolean readOnly = bool(body.get("readOnly"));
+        boolean readOnlyOnUpdate = bool(body.get("readOnlyOnUpdate"));
         int sortOrder = body.get("sortOrder") instanceof Number n ? n.intValue() : 100;
 
         jdbc.update(
-                "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, sort_order) " +
-                        "VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?) " +
+                "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, read_only_on_update, sort_order) " +
+                        "VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?) " +
                         "ON CONFLICT (entity_id, field_name) DO UPDATE SET " +
                         "  display_name = EXCLUDED.display_name, data_type = EXCLUDED.data_type, length = EXCLUDED.length, " +
                         "  nullable = EXCLUDED.nullable, unique_value = EXCLUDED.unique_value, default_value = EXCLUDED.default_value, " +
                         "  enum_options = EXCLUDED.enum_options, indexed = EXCLUDED.indexed, list_visible = EXCLUDED.list_visible, " +
-                        "  form_visible = EXCLUDED.form_visible, read_only = EXCLUDED.read_only, sort_order = EXCLUDED.sort_order",
+                        "  form_visible = EXCLUDED.form_visible, read_only = EXCLUDED.read_only, read_only_on_update = EXCLUDED.read_only_on_update, sort_order = EXCLUDED.sort_order",
                 entityId, fieldName, columnName, displayName, dataType, length, nullable, uniqueValue,
-                defaultValue, enumJson, indexed, listVisible, formVisible, readOnly, sortOrder
+                defaultValue, enumJson, indexed, listVisible, formVisible, readOnly, readOnlyOnUpdate, sortOrder
         );
 
         // If field is marked NOT NULL, ensure REQUIRED rule exists
@@ -1057,8 +1059,8 @@ public class MetadataService {
                     ? deployer.sanitizeIdent(str(f, "columnName"), "columnName") : fieldName;
             String enumJson = f.get("enumOptions") != null ? json.toJson(f.get("enumOptions")) : null;
             jdbc.update(
-                    "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, sort_order) " +
-                            "VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)",
+                    "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, read_only_on_update, sort_order) " +
+                            "VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)",
                     entityId, fieldName, colName,
                     f.get("displayName") != null ? str(f, "displayName") : fieldName,
                     f.get("dataType") != null ? str(f, "dataType").toUpperCase() : "STRING",
@@ -1071,6 +1073,7 @@ public class MetadataService {
                     !Boolean.FALSE.equals(f.get("listVisible")),
                     !Boolean.FALSE.equals(f.get("formVisible")),
                     bool(f.get("readOnly")),
+                    bool(f.get("readOnlyOnUpdate")),
                     f.get("sortOrder") instanceof Number n ? n.intValue() : order
             );
             order += 10;

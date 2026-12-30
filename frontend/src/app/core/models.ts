@@ -43,6 +43,7 @@ export interface MetaField {
   listVisible: boolean;
   formVisible: boolean;
   readOnly: boolean;
+  readOnlyOnUpdate?: boolean;
   sortOrder: number;
 }
 

@@ -232,7 +232,13 @@ public class DynamicDataService {
 
         Map<String, Object> existing = getById(entityName, id);
         Map<String, Object> merged = new LinkedHashMap<>(existing);
-        merged.putAll(payload);
+        for (Map<String, Object> f : fields) {
+            if (Boolean.TRUE.equals(f.get("readOnly")) || Boolean.TRUE.equals(f.get("readOnlyOnUpdate"))) continue;
+            String fn = String.valueOf(f.get("fieldName"));
+            if (payload.containsKey(fn)) {
+                merged.put(fn, payload.get(fn));
+            }
+        }
 
         if ("contact".equals(entityName)) {
             String fn = merged.get("first_name") != null ? String.valueOf(merged.get("first_name")).trim() : "";
@@ -249,6 +255,7 @@ public class DynamicDataService {
         List<String> sets = new ArrayList<>();
         List<Object> values = new ArrayList<>();
         for (Map<String, Object> f : fields) {
+            if (Boolean.TRUE.equals(f.get("readOnly")) || Boolean.TRUE.equals(f.get("readOnlyOnUpdate"))) continue;
             String fn = String.valueOf(f.get("fieldName"));
             if (!payload.containsKey(fn)) continue;
             String col = deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName");

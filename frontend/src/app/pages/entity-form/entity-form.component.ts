@@ -57,20 +57,20 @@ import { ManyToManyPickerComponent } from '../../shared/many-to-many-picker.comp
                     @if (f.dataType === 'TEXT') {
                       <textarea rows="3"
                                 [name]="fn"
-                                [disabled]="f.readOnly || !canEdit()"
+                                [disabled]="isFieldReadOnly(f) || !canEdit()"
                                 [class.invalid]="!!fieldErrors()[fn]"
                                 [(ngModel)]="model()[fn]"></textarea>
                     } @else if (f.dataType === 'BOOLEAN') {
                       <label class="checkbox-row">
                         <input type="checkbox"
                                [name]="fn"
-                               [disabled]="f.readOnly || !canEdit()"
+                               [disabled]="isFieldReadOnly(f) || !canEdit()"
                                [(ngModel)]="model()[fn]" />
                         <span>{{ model()[fn] ? 'Ano' : 'Ne' }}</span>
                       </label>
                     } @else if (f.dataType === 'ENUM') {
                       <select [name]="fn"
-                              [disabled]="f.readOnly || !canEdit()"
+                              [disabled]="isFieldReadOnly(f) || !canEdit()"
                               [class.invalid]="!!fieldErrors()[fn]"
                               [(ngModel)]="model()[fn]">
                         <option value="">-- vyberte --</option>
@@ -81,7 +81,7 @@ import { ManyToManyPickerComponent } from '../../shared/many-to-many-picker.comp
                     } @else if (f.dataType === 'UUID_REF') {
                       <div class="ref-row">
                         <select [name]="fn"
-                                [disabled]="f.readOnly || !canEdit()"
+                                [disabled]="isFieldReadOnly(f) || !canEdit()"
                                 [class.invalid]="!!fieldErrors()[fn]"
                                 [(ngModel)]="model()[fn]">
                           <option value="">-- bez vazby --</option>
@@ -101,7 +101,7 @@ import { ManyToManyPickerComponent } from '../../shared/many-to-many-picker.comp
                     } @else {
                       <input [type]="inputType(f.dataType)"
                              [name]="fn"
-                             [disabled]="f.readOnly || !canEdit()"
+                             [disabled]="isFieldReadOnly(f) || !canEdit()"
                              [class.invalid]="!!fieldErrors()[fn]"
                              [(ngModel)]="model()[fn]" />
                     }
@@ -350,6 +350,10 @@ export class EntityFormComponent implements OnInit {
     return (this.entity()?.validations ?? []).some(r => r.active && r.fieldName === fieldName && r.ruleType === 'REQUIRED');
   }
 
+  isFieldReadOnly(field: MetaField): boolean {
+    return field.readOnly || (!this.isNew() && !!field.readOnlyOnUpdate);
+  }
+
   canEdit(): boolean {
     return this.isNew()
       ? this.auth.can(this.entity()?.moduleCode, 'create')
@@ -419,7 +423,7 @@ export class EntityFormComponent implements OnInit {
     try {
       const payload: Record<string, any> = {};
       for (const f of this.entity()?.fields ?? []) {
-        if (f.readOnly) continue;
+        if (this.isFieldReadOnly(f)) continue;
         payload[f.fieldName] = this.model()[f.fieldName];
       }
       if (this.isNew()) {

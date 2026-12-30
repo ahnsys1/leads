@@ -205,6 +205,7 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                   <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.listVisible" /> Zobrazit v seznamu</label>
                   <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.formVisible" /> Zobrazit ve formuláři</label>
                   <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.readOnly" /> Pouze pro čtení</label>
+                  <label class="inline-chk"><input type="checkbox" [(ngModel)]="newField.readOnlyOnUpdate" /> Read-only po vytvoření</label>
                 </div>
                 <div class="toolbar mt-2">
                   <button class="btn btn-primary btn-sm" (click)="addField()">
@@ -606,6 +607,7 @@ export class SchemaDesignerComponent implements OnInit {
       listVisible: true,
       formVisible: true,
       readOnly: false,
+      readOnlyOnUpdate: false,
       sortOrder: 100,
       defaultValue: ''
     };
@@ -625,6 +627,7 @@ export class SchemaDesignerComponent implements OnInit {
       listVisible: f.listVisible !== false,
       formVisible: f.formVisible !== false,
       readOnly: !!f.readOnly,
+      readOnlyOnUpdate: !!f.readOnlyOnUpdate,
       sortOrder: f.sortOrder ?? 100,
       defaultValue: f.defaultValue ?? ''
     };

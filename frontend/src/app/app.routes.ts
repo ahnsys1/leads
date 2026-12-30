@@ -13,6 +13,7 @@ import { WorkflowDesignerComponent } from './pages/designers/workflow-designer/w
 import { ScreenDesignerComponent } from './pages/designers/screen-designer/screen-designer.component';
 import { ReportDesignerComponent } from './pages/designers/report-designer/report-designer.component';
 import { RbacAdminComponent } from './pages/admin/rbac-admin/rbac-admin.component';
+import { UsersAdminComponent } from './pages/admin/users-admin/users-admin.component';
 import { I18nAdminComponent } from './pages/admin/i18n-admin/i18n-admin.component';
 import { DeploymentsComponent } from './pages/admin/deployments/deployments.component';
 import { GroupsComponent } from './pages/groups/groups.component';
@@ -36,6 +37,7 @@ export const routes: Routes = [
       { path: 'designers/workflows', component: WorkflowDesignerComponent },
       { path: 'designers/screens', component: ScreenDesignerComponent },
       { path: 'designers/reports', component: ReportDesignerComponent },
+      { path: 'admin/users', component: UsersAdminComponent },
       { path: 'admin/rbac', component: RbacAdminComponent },
       { path: 'admin/i18n', component: I18nAdminComponent },
       { path: 'admin/deployments', component: DeploymentsComponent },
