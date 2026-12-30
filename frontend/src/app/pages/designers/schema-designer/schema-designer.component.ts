@@ -220,19 +220,51 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
             @if (tab() === 'relations') {
               <div class="table-wrap">
                 <table class="data-table">
-                  <thead><tr><th>Název vazby</th><th>Zdroj</th><th>Sloupec FK</th><th>Cíl</th><th>Typ</th><th>On Delete</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th>Název vazby</th>
+                      <th>Typ</th>
+                      <th>Zdroj</th>
+                      <th>Cíl</th>
+                      <th>Mapování (FK / Join tabulka)</th>
+                      <th>Popisek</th>
+                      <th>On Delete</th>
+                      <th class="text-right">Akce</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     @for (r of ent.relations; track r.id) {
                       <tr>
                         <td class="mono">{{ r.name }}</td>
+                        <td>
+                          <span class="badge" [ngClass]="relationBadgeClass(r.relationType)">
+                            {{ relationShortLabel(r.relationType) }} · {{ r.relationType }}
+                          </span>
+                        </td>
                         <td>{{ r.sourceEntityName }}</td>
-                        <td class="mono">{{ r.sourceColumn }}</td>
                         <td>{{ r.targetEntityName }}</td>
-                        <td><span class="badge badge-purple">{{ r.relationType }}</span></td>
+                        <td class="mono small">
+                          @if (r.relationType === 'MANY_TO_MANY') {
+                            {{ r.joinTable }} ({{ r.joinSourceColumn }} ↔ {{ r.joinTargetColumn }})
+                          } @else if (r.relationType === 'ONE_TO_MANY') {
+                            {{ r.sourceEntityName }}.{{ r.sourceColumn }} → {{ r.targetEntityName }}.{{ r.targetColumn }}
+                          } @else {
+                            {{ r.sourceEntityName }}.{{ r.sourceColumn }} → {{ r.targetEntityName }}.{{ r.targetColumn }}
+                          }
+                        </td>
+                        <td>
+                          {{ r.displayLabel }}
+                          @if (r.inverseLabel) {
+                            <span class="muted small"> / {{ r.inverseLabel }}</span>
+                          }
+                        </td>
                         <td>{{ r.onDeleteAction }}</td>
+                        <td class="text-right">
+                          <button class="btn btn-sm btn-danger" (click)="deleteRelation(r.id!)">Smazat</button>
+                        </td>
                       </tr>
                     } @empty {
-                      <tr><td colspan="6" class="muted">Zatím žádné vazby.</td></tr>
+                      <tr><td colspan="8" class="muted">Zatím žádné vazby.</td></tr>
                     }
                   </tbody>
                 </table>
@@ -242,24 +274,91 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                 <h4 class="mb-2">Přidat vazbu z entity „{{ ent.entityName }}“</h4>
                 <div class="form-grid cols-4">
                   <div class="field">
+                    <label>Typ vazby</label>
+                    <select [(ngModel)]="newRel.relationType" (ngModelChange)="onRelationTypeChange()">
+                      <option value="MANY_TO_ONE">N:1 (MANY_TO_ONE)</option>
+                      <option value="ONE_TO_MANY">1:N (ONE_TO_MANY)</option>
+                      <option value="ONE_TO_ONE">1:1 (ONE_TO_ONE)</option>
+                      <option value="MANY_TO_MANY">M:N (MANY_TO_MANY)</option>
+                    </select>
+                  </div>
+                  <div class="field">
                     <label>Cílová tabulka</label>
-                    <select [(ngModel)]="newRel.targetEntityName">
+                    <select [(ngModel)]="newRel.targetEntityName" (ngModelChange)="onRelationTargetChange()">
                       @for (e of entities(); track e.entityName) {
                         <option [value]="e.entityName">{{ e.displayName }} ({{ e.entityName }})</option>
                       }
                     </select>
                   </div>
-                  <div class="field"><label>FK sloupec</label><input [(ngModel)]="newRel.sourceColumn" placeholder="account_id" /></div>
-                  <div class="field"><label>Popisek</label><input [(ngModel)]="newRel.displayLabel" placeholder="Firma" /></div>
                   <div class="field">
-                    <label>On Delete</label>
-                    <select [(ngModel)]="newRel.onDeleteAction">
-                      <option value="SET NULL">SET NULL</option>
-                      <option value="CASCADE">CASCADE</option>
-                      <option value="RESTRICT">RESTRICT</option>
-                    </select>
+                    <label>Název vazby (volitelné)</label>
+                    <input [(ngModel)]="newRel.name" placeholder="auto" />
+                  </div>
+                  <div class="field">
+                    <label>Popisek (zobrazen na „{{ ent.entityName }}“)</label>
+                    <input [(ngModel)]="newRel.displayLabel" placeholder="např. Firma / Kontakty / Skupiny" />
                   </div>
                 </div>
+
+                @if (newRel.relationType === 'MANY_TO_ONE' || newRel.relationType === 'ONE_TO_ONE') {
+                  <div class="form-grid cols-3 mt-2">
+                    <div class="field">
+                      <label>FK sloupec v „{{ ent.entityName }}“</label>
+                      <input [(ngModel)]="newRel.sourceColumn" placeholder="account_id" />
+                    </div>
+                    <div class="field">
+                      <label>Popisek opačné strany (volitelné)</label>
+                      <input [(ngModel)]="newRel.inverseLabel" placeholder="např. Navázané záznamy" />
+                    </div>
+                    <div class="field">
+                      <label>On Delete</label>
+                      <select [(ngModel)]="newRel.onDeleteAction">
+                        <option value="SET NULL">SET NULL</option>
+                        <option value="CASCADE">CASCADE</option>
+                        <option value="RESTRICT">RESTRICT</option>
+                      </select>
+                    </div>
+                  </div>
+                } @else if (newRel.relationType === 'ONE_TO_MANY') {
+                  <div class="form-grid cols-3 mt-2">
+                    <div class="field">
+                      <label>FK sloupec v cílové tabulce „{{ newRel.targetEntityName }}“</label>
+                      <input [(ngModel)]="newRel.targetColumn" [placeholder]="ent.entityName + '_id'" />
+                    </div>
+                    <div class="field">
+                      <label>Popisek opačné strany (na cíli)</label>
+                      <input [(ngModel)]="newRel.inverseLabel" [placeholder]="ent.displayName" />
+                    </div>
+                    <div class="field">
+                      <label>On Delete</label>
+                      <select [(ngModel)]="newRel.onDeleteAction">
+                        <option value="SET NULL">SET NULL</option>
+                        <option value="CASCADE">CASCADE</option>
+                        <option value="RESTRICT">RESTRICT</option>
+                      </select>
+                    </div>
+                  </div>
+                } @else if (newRel.relationType === 'MANY_TO_MANY') {
+                  <div class="form-grid cols-4 mt-2">
+                    <div class="field">
+                      <label>Spojovací tabulka (join_table)</label>
+                      <input [(ngModel)]="newRel.joinTable" [placeholder]="ent.entityName + '_' + newRel.targetEntityName" />
+                    </div>
+                    <div class="field">
+                      <label>Sloupec zdroje ({{ ent.entityName }})</label>
+                      <input [(ngModel)]="newRel.joinSourceColumn" [placeholder]="ent.entityName + '_id'" />
+                    </div>
+                    <div class="field">
+                      <label>Sloupec cíle ({{ newRel.targetEntityName }})</label>
+                      <input [(ngModel)]="newRel.joinTargetColumn" [placeholder]="newRel.targetEntityName + '_id'" />
+                    </div>
+                    <div class="field">
+                      <label>Popisek opačné strany</label>
+                      <input [(ngModel)]="newRel.inverseLabel" [placeholder]="ent.pluralName" />
+                    </div>
+                  </div>
+                }
+
                 <button class="btn btn-primary btn-sm mt-2" (click)="addRelation()">Přidat vazbu</button>
               </div>
             }
@@ -376,7 +475,19 @@ export class SchemaDesignerComponent implements OnInit {
   renameForm = { entityName: '', tableName: '', displayName: '', pluralName: '', description: '' };
   newField: any = this.emptyField();
   enumCsv = '';
-  newRel = { targetEntityName: 'account', sourceColumn: '', displayLabel: '', onDeleteAction: 'SET NULL', relationType: 'MANY_TO_ONE' };
+  newRel = {
+    name: '',
+    targetEntityName: 'account',
+    sourceColumn: '',
+    targetColumn: '',
+    joinTable: '',
+    joinSourceColumn: '',
+    joinTargetColumn: '',
+    displayLabel: '',
+    inverseLabel: '',
+    onDeleteAction: 'SET NULL',
+    relationType: 'MANY_TO_ONE'
+  };
   newRule = { fieldName: '', ruleType: 'REQUIRED', ruleValue: '', errorMessage: '' };
 
   constructor(private api: ApiService, private auth: AuthService) {}
@@ -561,6 +672,47 @@ export class SchemaDesignerComponent implements OnInit {
     this.selected.set(await this.api.deleteField(this.selected()!.entityName, id));
   }
 
+  relationShortLabel(type: string): string {
+    switch (type) {
+      case 'ONE_TO_ONE': return '1:1';
+      case 'ONE_TO_MANY': return '1:N';
+      case 'MANY_TO_ONE': return 'N:1';
+      case 'MANY_TO_MANY': return 'M:N';
+      default: return type;
+    }
+  }
+
+  relationBadgeClass(type: string): string {
+    switch (type) {
+      case 'ONE_TO_ONE': return 'badge-green';
+      case 'ONE_TO_MANY': return 'badge-blue';
+      case 'MANY_TO_ONE': return 'badge-amber';
+      case 'MANY_TO_MANY': return 'badge-purple';
+      default: return '';
+    }
+  }
+
+  onRelationTypeChange(): void {
+    const src = this.selected()?.entityName || '';
+    const tgt = this.newRel.targetEntityName || '';
+    if (this.newRel.relationType === 'ONE_TO_MANY') {
+      this.newRel.targetColumn = src ? `${src}_id` : '';
+      this.newRel.sourceColumn = 'id';
+    } else if (this.newRel.relationType === 'MANY_TO_MANY') {
+      this.newRel.joinTable = src && tgt ? `${src}_${tgt}` : '';
+      this.newRel.joinSourceColumn = src ? `${src}_id` : '';
+      this.newRel.joinTargetColumn = tgt ? `${tgt}_id` : '';
+      this.newRel.onDeleteAction = 'CASCADE';
+    } else {
+      this.newRel.sourceColumn = tgt ? `${tgt}_id` : '';
+      this.newRel.targetColumn = 'id';
+    }
+  }
+
+  onRelationTargetChange(): void {
+    this.onRelationTypeChange();
+  }
+
   async addRelation(): Promise<void> {
     if (!this.selected()) return;
     this.error.set('');
@@ -570,11 +722,30 @@ export class SchemaDesignerComponent implements OnInit {
         sourceEntityName: this.selected()!.entityName
       });
       this.selected.set(updated);
+      this.newRel.name = '';
       this.newRel.sourceColumn = '';
+      this.newRel.targetColumn = '';
+      this.newRel.joinTable = '';
+      this.newRel.joinSourceColumn = '';
+      this.newRel.joinTargetColumn = '';
       this.newRel.displayLabel = '';
-      this.message.set('Vazba přidána do metadat.');
+      this.newRel.inverseLabel = '';
+      this.message.set('Vazba přidána do metadat. Pro aplikaci změn do PostgreSQL klikněte na „Nasadit do PostgreSQL“.');
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Vytvoření vazby selhalo.');
+    }
+  }
+
+  async deleteRelation(relationId: string): Promise<void> {
+    if (!this.selected()) return;
+    if (!confirm('Opravdu odebrat tuto vazbu z metadat?')) return;
+    this.error.set('');
+    try {
+      const updated = await this.api.deleteRelation(relationId);
+      this.selected.set(updated);
+      this.message.set('Vazba byla odebrána z metadat.');
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Smazání vazby selhalo.');
     }
   }
 

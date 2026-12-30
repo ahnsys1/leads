@@ -262,7 +262,7 @@ FROM meta_entities, (VALUES
     ('expected_close', 'expected_close', 'Plánované uzavření',   'DATE',    NULL,TRUE,  FALSE, NULL,  NULL,                   FALSE, TRUE,  TRUE, 60),
     ('account_id',     'account_id',     'Firma',                'UUID_REF',NULL,TRUE,  FALSE, NULL,  NULL,                   TRUE,  TRUE,  TRUE, 70),
     ('contact_id',     'contact_id',     'Kontakt',              'UUID_REF',NULL,TRUE,  FALSE, NULL,  NULL,                   FALSE, TRUE,  TRUE, 80),
-    ('source_lead_id', 'source_lead_id', 'Zdrojový lead',        'UUID_REF',NULL,TRUE,  FALSE, NULL,  NULL,                   FALSE, FALSE, TRUE, 90),
+    ('source_lead_id', 'source_lead_id', 'Zdrojový lead',        'UUID_REF',NULL,TRUE,  TRUE,  NULL,  NULL,                   FALSE, FALSE, TRUE, 90),
     ('owner_username', 'owner_username', 'Vlastník',             'STRING',  100, TRUE,  FALSE, NULL,  NULL,                   TRUE,  TRUE,  TRUE, 100),
     ('lost_reason',    'lost_reason',    'Důvod ztráty',         'STRING',  255, TRUE,  FALSE, NULL,  NULL,                   FALSE, FALSE, TRUE, 110),
     ('notes',          'notes',          'Poznámky',             'TEXT',    NULL,TRUE,  FALSE, NULL,  NULL,                   FALSE, FALSE, TRUE, 120)
@@ -286,7 +286,9 @@ FROM meta_entities, (VALUES
 WHERE entity_name = 'activity';
 
 -- ----------------------------------------------------------------------------
--- 5. Metadata: Relations
+-- 5. Metadata: Relations (N:1, 1:1, 1:N)
+--    Pozn.: Vazby M:N (join_table, např. lead <-> crm_group přes lead_groups)
+--    a sloupec inverse_label doplňuje migrace V5__relation_types_and_mn_metadata.sql.
 -- ----------------------------------------------------------------------------
 INSERT INTO meta_relations (name, source_entity_id, target_entity_id, relation_type, source_column, target_column, display_label, target_display_field, on_delete_action)
 VALUES
@@ -305,7 +307,7 @@ VALUES
 ('opportunity_source_lead',
  (SELECT id FROM meta_entities WHERE entity_name = 'opportunity'),
  (SELECT id FROM meta_entities WHERE entity_name = 'lead'),
- 'MANY_TO_ONE', 'source_lead_id', 'id', 'Zdrojový lead', 'title', 'SET NULL'),
+ 'ONE_TO_ONE', 'source_lead_id', 'id', 'Zdrojový lead', 'title', 'SET NULL'),
 ('activity_lead',
  (SELECT id FROM meta_entities WHERE entity_name = 'activity'),
  (SELECT id FROM meta_entities WHERE entity_name = 'lead'),
@@ -317,7 +319,27 @@ VALUES
 ('activity_account',
  (SELECT id FROM meta_entities WHERE entity_name = 'activity'),
  (SELECT id FROM meta_entities WHERE entity_name = 'account'),
- 'MANY_TO_ONE', 'account_id', 'id', 'Firma', 'name', 'SET NULL');
+ 'MANY_TO_ONE', 'account_id', 'id', 'Firma', 'name', 'SET NULL'),
+('account_contacts',
+ (SELECT id FROM meta_entities WHERE entity_name = 'account'),
+ (SELECT id FROM meta_entities WHERE entity_name = 'contact'),
+ 'ONE_TO_MANY', 'id', 'account_id', 'Kontakty', 'full_name', 'SET NULL'),
+('account_opportunities',
+ (SELECT id FROM meta_entities WHERE entity_name = 'account'),
+ (SELECT id FROM meta_entities WHERE entity_name = 'opportunity'),
+ 'ONE_TO_MANY', 'id', 'account_id', 'Příležitosti', 'name', 'SET NULL'),
+('lead_activities',
+ (SELECT id FROM meta_entities WHERE entity_name = 'lead'),
+ (SELECT id FROM meta_entities WHERE entity_name = 'activity'),
+ 'ONE_TO_MANY', 'id', 'lead_id', 'Aktivity a úkoly', 'subject', 'CASCADE'),
+('opportunity_activities',
+ (SELECT id FROM meta_entities WHERE entity_name = 'opportunity'),
+ (SELECT id FROM meta_entities WHERE entity_name = 'activity'),
+ 'ONE_TO_MANY', 'id', 'opportunity_id', 'Aktivity', 'subject', 'CASCADE'),
+('account_activities',
+ (SELECT id FROM meta_entities WHERE entity_name = 'account'),
+ (SELECT id FROM meta_entities WHERE entity_name = 'activity'),
+ 'ONE_TO_MANY', 'id', 'account_id', 'Aktivity', 'subject', 'SET NULL');
 
 -- ----------------------------------------------------------------------------
 -- 6. Metadata: Validation Rules (enforced on BOTH backend API and Angular UI)
@@ -342,6 +364,7 @@ FROM meta_entities, (VALUES
     ('opportunity', 'amount',      'MIN',      '0',   'Hodnota obchodu nesmí být záporná.'),
     ('opportunity', 'probability', 'MIN',      '0',   'Pravděpodobnost musí být v rozsahu 0–100 %.'),
     ('opportunity', 'probability', 'MAX',      '100', 'Pravděpodobnost musí být v rozsahu 0–100 %.'),
+    ('opportunity', 'source_lead_id', 'UNIQUE', NULL, 'Tento lead je již přiřazen k jiné příležitosti (vazba 1:1).'),
     ('activity', 'subject',        'REQUIRED', NULL,  'Předmět aktivity je povinný.'),
     ('activity', 'subject',        'MIN_LENGTH','3',  'Předmět musí mít alespoň 3 znaky.'),
     ('pipeline_stage', 'code',     'REQUIRED', NULL,  'Kód fáze je povinný.'),

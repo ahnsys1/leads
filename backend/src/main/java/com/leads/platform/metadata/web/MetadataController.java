@@ -69,6 +69,12 @@ public class MetadataController {
         return meta.createRelation(body);
     }
 
+    @DeleteMapping("/relations/{relationId}")
+    public Map<String, Object> deleteRelation(@PathVariable String relationId) {
+        perms.require("schema_designer", PermissionService.Action.DELETE);
+        return meta.deleteRelation(relationId);
+    }
+
     @PostMapping("/entities/{entityName}/validations")
     public Map<String, Object> saveValidation(@PathVariable String entityName, @RequestBody Map<String, Object> body) {
         perms.require("schema_designer", PermissionService.Action.UPDATE);

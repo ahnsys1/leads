@@ -137,10 +137,87 @@ public class SchemaDeployerService {
             }
         }
 
-        // Foreign keys for MANY_TO_ONE / ONE_TO_ONE relations where this entity is the source
+        // Foreign keys, unique constraints (1:1), inverse FKs (1:N), and join tables (M:N)
         String entityName = String.valueOf(entity.get("entityName"));
         for (Map<String, Object> rel : relations) {
-            if (!entityName.equals(rel.get("sourceEntityName"))) continue;
+            String relType = rel.get("relationType") != null
+                    ? String.valueOf(rel.get("relationType")).toUpperCase().trim()
+                    : "MANY_TO_ONE";
+            boolean isSource = entityName.equals(rel.get("sourceEntityName"));
+
+            if ("MANY_TO_MANY".equals(relType)) {
+                Object rawJoinTable = rel.get("joinTable");
+                Object rawJoinSrc = rel.get("joinSourceColumn");
+                Object rawJoinTgt = rel.get("joinTargetColumn");
+                if (rawJoinTable == null || rawJoinSrc == null || rawJoinTgt == null) continue;
+                String joinTable = sanitizeIdent(String.valueOf(rawJoinTable), "joinTable");
+                String joinSrcCol = sanitizeIdent(String.valueOf(rawJoinSrc), "joinSourceColumn");
+                String joinTgtCol = sanitizeIdent(String.valueOf(rawJoinTgt), "joinTargetColumn");
+                String sourceTable = sanitizeIdent(String.valueOf(rel.get("sourceTableName")), "sourceTableName");
+                String targetTable = sanitizeIdent(String.valueOf(rel.get("targetTableName")), "targetTableName");
+
+                Boolean srcExists = jdbc.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?)",
+                        Boolean.class, sourceTable
+                );
+                Boolean tgtExists = jdbc.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?)",
+                        Boolean.class, targetTable
+                );
+                Boolean joinExists = jdbc.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?)",
+                        Boolean.class, joinTable
+                );
+                if (Boolean.TRUE.equals(srcExists) && Boolean.TRUE.equals(tgtExists) && !Boolean.TRUE.equals(joinExists)) {
+                    String joinSql = "CREATE TABLE " + joinTable + " (\n"
+                            + "    " + joinSrcCol + " UUID NOT NULL REFERENCES " + sourceTable + "(id) ON DELETE CASCADE,\n"
+                            + "    " + joinTgtCol + " UUID NOT NULL REFERENCES " + targetTable + "(id) ON DELETE CASCADE,\n"
+                            + "    assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n"
+                            + "    PRIMARY KEY (" + joinSrcCol + ", " + joinTgtCol + ")\n)";
+                    jdbc.execute(joinSql);
+                    String joinIdx = sanitizeIdent("idx_" + joinTable + "_" + joinTgtCol, "joinIndexName");
+                    jdbc.execute("CREATE INDEX IF NOT EXISTS " + joinIdx + " ON " + joinTable + "(" + joinTgtCol + ")");
+                    log.add("CREATE TABLE " + joinTable + " (M:N " + sourceTable + " <-> " + targetTable + ")");
+                }
+                continue;
+            }
+
+            if (!isSource) continue;
+
+            if ("ONE_TO_MANY".equals(relType)) {
+                String targetTable = sanitizeIdent(String.valueOf(rel.get("targetTableName")), "targetTableName");
+                String sourceCol = sanitizeIdent(String.valueOf(rel.get("sourceColumn")), "sourceColumn");
+                String targetCol = sanitizeIdent(String.valueOf(rel.get("targetColumn")), "targetColumn");
+                String fkName = sanitizeIdent("fk_" + targetTable + "_" + targetCol, "fkName");
+                String onDelete = sanitizeOnDelete(String.valueOf(rel.get("onDeleteAction")));
+
+                Boolean targetExists = jdbc.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?)",
+                        Boolean.class, targetTable
+                );
+                Boolean fkExists = jdbc.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM information_schema.table_constraints WHERE table_schema = 'public' AND table_name = ? AND constraint_name = ?)",
+                        Boolean.class, targetTable, fkName
+                );
+                if (Boolean.TRUE.equals(targetExists) && !Boolean.TRUE.equals(fkExists)) {
+                    Boolean colExists = jdbc.queryForObject(
+                            "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? AND column_name = ?)",
+                            Boolean.class, targetTable, targetCol
+                    );
+                    if (!Boolean.TRUE.equals(colExists)) {
+                        jdbc.execute("ALTER TABLE " + targetTable + " ADD COLUMN " + targetCol + " UUID");
+                        log.add("ALTER TABLE " + targetTable + " ADD COLUMN " + targetCol + " UUID");
+                    }
+                    String fkSql = "ALTER TABLE " + targetTable + " ADD CONSTRAINT " + fkName
+                            + " FOREIGN KEY (" + targetCol + ") REFERENCES " + table + "(" + sourceCol + ")"
+                            + " ON DELETE " + onDelete;
+                    jdbc.execute(fkSql);
+                    log.add("ADD FK " + fkName + " -> " + table + "(" + sourceCol + ")");
+                }
+                continue;
+            }
+
+            // MANY_TO_ONE or ONE_TO_ONE
             String targetTable = sanitizeIdent(String.valueOf(rel.get("targetTableName")), "targetTableName");
             String sourceCol = sanitizeIdent(String.valueOf(rel.get("sourceColumn")), "sourceColumn");
             String targetCol = sanitizeIdent(String.valueOf(rel.get("targetColumn")), "targetColumn");
@@ -169,6 +246,12 @@ public class SchemaDeployerService {
                         + " ON DELETE " + onDelete;
                 jdbc.execute(fkSql);
                 log.add("ADD FK " + fkName + " -> " + targetTable + "(" + targetCol + ")");
+            }
+
+            if ("ONE_TO_ONE".equals(relType)) {
+                String uqIdx = sanitizeIdent("uq_" + table + "_" + sourceCol, "uniqueIndexName");
+                jdbc.execute("CREATE UNIQUE INDEX IF NOT EXISTS " + uqIdx + " ON " + table + "(" + sourceCol + ") WHERE " + sourceCol + " IS NOT NULL");
+                log.add("ENSURE UNIQUE INDEX " + uqIdx + " (1:1)");
             }
         }
 

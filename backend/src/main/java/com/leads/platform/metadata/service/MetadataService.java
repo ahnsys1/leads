@@ -83,9 +83,13 @@ public class MetadataService {
 
         List<Map<String, Object>> relations = jdbc.queryForList(
                 "SELECT r.id::text, r.name, se.entity_name AS \"sourceEntityName\", se.table_name AS \"sourceTableName\", " +
+                        "       se.display_name AS \"sourceDisplayName\", se.plural_name AS \"sourcePluralName\", se.display_field AS \"sourceDisplayField\", " +
                         "       te.entity_name AS \"targetEntityName\", te.table_name AS \"targetTableName\", " +
+                        "       te.display_name AS \"targetDisplayName\", te.plural_name AS \"targetPluralName\", " +
                         "       r.relation_type AS \"relationType\", r.source_column AS \"sourceColumn\", " +
-                        "       r.target_column AS \"targetColumn\", r.display_label AS \"displayLabel\", " +
+                        "       r.target_column AS \"targetColumn\", r.join_table AS \"joinTable\", " +
+                        "       r.join_source_column AS \"joinSourceColumn\", r.join_target_column AS \"joinTargetColumn\", " +
+                        "       r.display_label AS \"displayLabel\", r.inverse_label AS \"inverseLabel\", " +
                         "       r.target_display_field AS \"targetDisplayField\", r.on_delete_action AS \"onDeleteAction\" " +
                         "FROM meta_relations r " +
                         "JOIN meta_entities se ON se.id = r.source_entity_id " +
@@ -429,38 +433,146 @@ public class MetadataService {
         Map<String, Object> source = getEntityRow(sourceEntityName);
         Map<String, Object> target = getEntityRow(targetEntityName);
 
-        String sourceCol = deployer.sanitizeIdent(requireStr(body, "sourceColumn"), "sourceColumn");
-        String relName = deployer.sanitizeIdent(
-                body.get("name") != null && !str(body, "name").isBlank()
-                        ? str(body, "name") : sourceEntityName + "_" + sourceCol, "relationName");
-        String relType = body.get("relationType") != null ? str(body, "relationType").toUpperCase() : "MANY_TO_ONE";
+        String relType = body.get("relationType") != null ? str(body, "relationType").toUpperCase().trim() : "MANY_TO_ONE";
+        if (!Set.of("ONE_TO_ONE", "ONE_TO_MANY", "MANY_TO_ONE", "MANY_TO_MANY").contains(relType)) {
+            throw ApiException.badRequest("Nepodporovaný typ vazby: " + relType + " (povoleno: ONE_TO_ONE, ONE_TO_MANY, MANY_TO_ONE, MANY_TO_MANY).");
+        }
+
         String displayLabel = body.get("displayLabel") != null && !str(body, "displayLabel").isBlank()
-                ? str(body, "displayLabel") : String.valueOf(target.get("displayName"));
+                ? str(body, "displayLabel")
+                : ("ONE_TO_MANY".equals(relType) || "MANY_TO_MANY".equals(relType)
+                        ? String.valueOf(target.get("pluralName"))
+                        : String.valueOf(target.get("displayName")));
+        String inverseLabel = body.get("inverseLabel") != null && !str(body, "inverseLabel").isBlank()
+                ? str(body, "inverseLabel")
+                : ("MANY_TO_MANY".equals(relType) ? String.valueOf(source.get("pluralName")) : String.valueOf(source.get("displayName")));
         String targetDisplayField = body.get("targetDisplayField") != null && !str(body, "targetDisplayField").isBlank()
                 ? deployer.sanitizeIdent(str(body, "targetDisplayField"), "targetDisplayField")
                 : String.valueOf(target.get("displayField"));
-        String onDelete = body.get("onDeleteAction") != null ? str(body, "onDeleteAction").toUpperCase() : "SET NULL";
+        String onDelete = body.get("onDeleteAction") != null ? str(body, "onDeleteAction").toUpperCase().trim() : "SET NULL";
 
-        // Ensure FK column exists in source entity metadata
+        String sourceCol;
+        String targetCol;
+        String joinTable = null;
+        String joinSourceCol = null;
+        String joinTargetCol = null;
+        String defaultRelName;
+
+        if ("MANY_TO_MANY".equals(relType)) {
+            sourceCol = "id";
+            targetCol = "id";
+            joinTable = deployer.sanitizeIdent(
+                    body.get("joinTable") != null && !str(body, "joinTable").isBlank()
+                            ? str(body, "joinTable") : sourceEntityName + "_" + targetEntityName, "joinTable");
+            joinSourceCol = deployer.sanitizeIdent(
+                    body.get("joinSourceColumn") != null && !str(body, "joinSourceColumn").isBlank()
+                            ? str(body, "joinSourceColumn") : sourceEntityName + "_id", "joinSourceColumn");
+            joinTargetCol = deployer.sanitizeIdent(
+                    body.get("joinTargetColumn") != null && !str(body, "joinTargetColumn").isBlank()
+                            ? str(body, "joinTargetColumn") : targetEntityName + "_id", "joinTargetColumn");
+            onDelete = "CASCADE";
+            defaultRelName = sourceEntityName + "_" + targetEntityName + "_mn";
+        } else if ("ONE_TO_MANY".equals(relType)) {
+            sourceCol = "id";
+            targetCol = deployer.sanitizeIdent(
+                    body.get("targetColumn") != null && !str(body, "targetColumn").isBlank()
+                            ? str(body, "targetColumn")
+                            : (body.get("sourceColumn") != null && !str(body, "sourceColumn").isBlank()
+                                    ? str(body, "sourceColumn") : sourceEntityName + "_id"),
+                    "targetColumn");
+            defaultRelName = sourceEntityName + "_" + targetEntityName;
+            ensureUuidRefField(target.get("id"), targetCol, inverseLabel, false);
+        } else {
+            // MANY_TO_ONE or ONE_TO_ONE
+            sourceCol = deployer.sanitizeIdent(requireStr(body, "sourceColumn"), "sourceColumn");
+            targetCol = "id";
+            defaultRelName = sourceEntityName + "_" + sourceCol;
+            boolean isOneToOne = "ONE_TO_ONE".equals(relType);
+            ensureUuidRefField(source.get("id"), sourceCol, displayLabel, isOneToOne);
+        }
+
+        String relName = deployer.sanitizeIdent(
+                body.get("name") != null && !str(body, "name").isBlank()
+                        ? str(body, "name") : defaultRelName, "relationName");
+
+        jdbc.update(
+                "INSERT INTO meta_relations (name, source_entity_id, target_entity_id, relation_type, source_column, target_column, join_table, join_source_column, join_target_column, display_label, inverse_label, target_display_field, on_delete_action) " +
+                        "VALUES (?, ?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                relName, source.get("id"), target.get("id"), relType, sourceCol, targetCol,
+                joinTable, joinSourceCol, joinTargetCol, displayLabel, inverseLabel, targetDisplayField, onDelete
+        );
+        audit.log("CREATE_RELATION", "meta_relations", relName,
+                Map.of("source", sourceEntityName, "target", targetEntityName, "type", relType));
+        return getEntityBundle(sourceEntityName);
+    }
+
+    @Transactional
+    public Map<String, Object> deleteRelation(String relationId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT r.id::text, r.name, se.entity_name AS \"sourceEntityName\" " +
+                        "FROM meta_relations r JOIN meta_entities se ON se.id = r.source_entity_id " +
+                        "WHERE r.id = ?::uuid",
+                relationId
+        );
+        if (rows.isEmpty()) throw ApiException.notFound("Vazba nebyla nalezena.");
+        String name = String.valueOf(rows.get(0).get("name"));
+        String sourceEntityName = String.valueOf(rows.get(0).get("sourceEntityName"));
+        jdbc.update("DELETE FROM meta_relations WHERE id = ?::uuid", relationId);
+        audit.log("DELETE_RELATION", "meta_relations", name, Map.of("source", sourceEntityName));
+        return getEntityBundle(sourceEntityName);
+    }
+
+    public Map<String, Object> getRelationByName(String relationName) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT r.id::text, r.name, se.entity_name AS \"sourceEntityName\", se.table_name AS \"sourceTableName\", " +
+                        "       se.display_name AS \"sourceDisplayName\", se.plural_name AS \"sourcePluralName\", se.display_field AS \"sourceDisplayField\", " +
+                        "       te.entity_name AS \"targetEntityName\", te.table_name AS \"targetTableName\", " +
+                        "       te.display_name AS \"targetDisplayName\", te.plural_name AS \"targetPluralName\", " +
+                        "       r.relation_type AS \"relationType\", r.source_column AS \"sourceColumn\", " +
+                        "       r.target_column AS \"targetColumn\", r.join_table AS \"joinTable\", " +
+                        "       r.join_source_column AS \"joinSourceColumn\", r.join_target_column AS \"joinTargetColumn\", " +
+                        "       r.display_label AS \"displayLabel\", r.inverse_label AS \"inverseLabel\", " +
+                        "       r.target_display_field AS \"targetDisplayField\", r.on_delete_action AS \"onDeleteAction\" " +
+                        "FROM meta_relations r " +
+                        "JOIN meta_entities se ON se.id = r.source_entity_id " +
+                        "JOIN meta_entities te ON te.id = r.target_entity_id " +
+                        "WHERE r.name = ?",
+                relationName
+        );
+        if (rows.isEmpty()) throw ApiException.notFound("Vazba '" + relationName + "' nebyla nalezena.");
+        return rows.get(0);
+    }
+
+    private void ensureUuidRefField(Object entityId, String fieldName, String label, boolean unique) {
         Boolean fExists = jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM meta_fields WHERE entity_id = ?::uuid AND field_name = ?)",
-                Boolean.class, source.get("id"), sourceCol
+                Boolean.class, entityId, fieldName
         );
         if (!Boolean.TRUE.equals(fExists)) {
             jdbc.update(
-                    "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, nullable, indexed, list_visible, form_visible, sort_order) " +
-                            "VALUES (?::uuid, ?, ?, ?, 'UUID_REF', TRUE, TRUE, TRUE, TRUE, 150)",
-                    source.get("id"), sourceCol, sourceCol, displayLabel
+                    "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, nullable, unique_value, indexed, list_visible, form_visible, sort_order) " +
+                            "VALUES (?::uuid, ?, ?, ?, 'UUID_REF', TRUE, ?, TRUE, TRUE, TRUE, 150)",
+                    entityId, fieldName, fieldName, label, unique
+            );
+        } else if (unique) {
+            jdbc.update(
+                    "UPDATE meta_fields SET unique_value = TRUE WHERE entity_id = ?::uuid AND field_name = ?",
+                    entityId, fieldName
             );
         }
-
-        jdbc.update(
-                "INSERT INTO meta_relations (name, source_entity_id, target_entity_id, relation_type, source_column, target_column, display_label, target_display_field, on_delete_action) " +
-                        "VALUES (?, ?::uuid, ?::uuid, ?, ?, 'id', ?, ?, ?)",
-                relName, source.get("id"), target.get("id"), relType, sourceCol, displayLabel, targetDisplayField, onDelete
-        );
-        audit.log("CREATE_RELATION", "meta_relations", relName, Map.of("source", sourceEntityName, "target", targetEntityName));
-        return getEntityBundle(sourceEntityName);
+        if (unique) {
+            Boolean ruleExists = jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM meta_validation_rules WHERE entity_id = ?::uuid AND field_name = ? AND rule_type = 'UNIQUE')",
+                    Boolean.class, entityId, fieldName
+            );
+            if (!Boolean.TRUE.equals(ruleExists)) {
+                jdbc.update(
+                        "INSERT INTO meta_validation_rules (entity_id, field_name, rule_type, rule_value, error_message, active) " +
+                                "VALUES (?::uuid, ?, 'UNIQUE', NULL, ?, TRUE)",
+                        entityId, fieldName, "Pole '" + label + "' musí být unikátní (vazba 1:1)."
+                );
+            }
+        }
     }
 
     @Transactional

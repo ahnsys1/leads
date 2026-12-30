@@ -4,12 +4,13 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { MetaEntityBundle, MetaField, MetaForm, MetaValidationRule } from '../../core/models';
+import { MetaEntityBundle, MetaField, MetaForm, MetaRelation, MetaValidationRule } from '../../core/models';
+import { ManyToManyPickerComponent } from '../../shared/many-to-many-picker.component';
 
 @Component({
   selector: 'app-entity-form',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule],
+  imports: [CommonModule, RouterModule, FormsModule, ManyToManyPickerComponent],
   template: `
     <div class="page-header">
       <div>
@@ -78,15 +79,25 @@ import { MetaEntityBundle, MetaField, MetaForm, MetaValidationRule } from '../..
                         }
                       </select>
                     } @else if (f.dataType === 'UUID_REF') {
-                      <select [name]="fn"
-                              [disabled]="f.readOnly || !canEdit()"
-                              [class.invalid]="!!fieldErrors()[fn]"
-                              [(ngModel)]="model()[fn]">
-                        <option value="">-- bez vazby --</option>
-                        @for (opt of lookups()[fn] || []; track opt.value) {
-                          <option [value]="opt.value">{{ opt.label }}</option>
+                      <div class="ref-row">
+                        <select [name]="fn"
+                                [disabled]="f.readOnly || !canEdit()"
+                                [class.invalid]="!!fieldErrors()[fn]"
+                                [(ngModel)]="model()[fn]">
+                          <option value="">-- bez vazby --</option>
+                          @for (opt of lookups()[fn] || []; track opt.value) {
+                            <option [value]="opt.value">{{ opt.label }}</option>
+                          }
+                        </select>
+                        @if (refRelationForField(fn); as rel) {
+                          <span class="badge" [ngClass]="rel.relationType === 'ONE_TO_ONE' ? 'badge-green' : 'badge-amber'">
+                            {{ rel.relationType === 'ONE_TO_ONE' ? '1:1' : 'N:1' }}
+                          </span>
+                          @if (model()[fn]) {
+                            <a class="btn btn-sm" [routerLink]="['/data', rel.targetEntityName, model()[fn]]" title="Otevřít propojený záznam">↗</a>
+                          }
                         }
-                      </select>
+                      </div>
                     } @else {
                       <input [type]="inputType(f.dataType)"
                              [name]="fn"
@@ -115,47 +126,27 @@ import { MetaEntityBundle, MetaField, MetaForm, MetaValidationRule } from '../..
         }
       </form>
 
-      @if (!isNew() && entityName() === 'lead') {
-        <div class="card mt-3">
-          <div class="card-header">
-            <div>
-              <h3>Přiřazené skupiny</h3>
-              <div class="page-subtitle">Vyberte skupiny uživatelů přiřazené k tomuto leadu (vazba M:N).</div>
-            </div>
-            <div class="toolbar">
-              <a routerLink="/groups" class="btn btn-sm">Správa skupin</a>
-              @if (canEdit()) {
-                <button type="button" class="btn btn-sm btn-primary" (click)="saveLeadGroups()">
-                  Uložit skupiny ({{ assignedGroupIds().size }})
-                </button>
-              }
-            </div>
-          </div>
-          <div class="group-chips">
-            @for (g of allGroups(); track g.id) {
-              <label class="group-chip" [class.checked]="assignedGroupIds().has(g.id)">
-                <input type="checkbox"
-                       [disabled]="!canEdit()"
-                       [checked]="assignedGroupIds().has(g.id)"
-                       (change)="toggleLeadGroup(g.id)" />
-                <span>
-                  <strong>{{ g.name }}</strong>
-                  <span class="muted"> ({{ g.members?.length || 0 }} uživ.)</span>
-                </span>
-              </label>
-            } @empty {
-              <span class="muted">Zatím neexistují žádné skupiny. <a routerLink="/groups">Vytvořit první skupinu →</a></span>
-            }
-          </div>
-        </div>
+      @if (!isNew() && manyToManyRelations().length > 0) {
+        @for (rel of manyToManyRelations(); track rel.name) {
+          <app-many-to-many-picker
+            [entityName]="entityName()"
+            [recordId]="recordId()"
+            [relation]="rel"
+            [canEdit]="canEdit()">
+          </app-many-to-many-picker>
+        }
       }
 
       @if (!isNew() && relatedTabs().length > 0) {
         <div class="card mt-3">
           <div class="tabs">
-            @for (tab of relatedTabs(); track tab.entityName + tab.relationField; let i = $index) {
+            @for (tab of relatedTabs(); track tab.entityName + ':' + tab.relationField; let i = $index) {
               <button type="button" class="tab-btn" [class.active]="activeTab() === i" (click)="selectTab(i)">
-                {{ tab.label }} ({{ relatedRows()[i]?.length || 0 }})
+                {{ tab.label }}
+                <span class="badge ml-1" [ngClass]="tab.relationType === 'ONE_TO_ONE' ? 'badge-green' : 'badge-blue'">
+                  {{ tab.relationType === 'ONE_TO_ONE' ? '1:1' : '1:N' }}
+                </span>
+                ({{ relatedRows()[i]?.length || 0 }})
               </button>
             }
           </div>
@@ -191,13 +182,9 @@ import { MetaEntityBundle, MetaField, MetaForm, MetaValidationRule } from '../..
   styles: [`
     .checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; padding-top: 6px; cursor: pointer; }
     .checkbox-row input { width: auto; }
-    .group-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-    .group-chip {
-      display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
-      border: 1px solid var(--border-strong); background: #fff; font-size: 13px; cursor: pointer;
-    }
-    .group-chip.checked { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
-    .group-chip input { width: auto; margin: 0; }
+    .ref-row { display: flex; align-items: center; gap: 6px; }
+    .ref-row select { flex: 1; min-width: 0; }
+    .ml-1 { margin-left: 4px; }
   `]
 })
 export class EntityFormComponent implements OnInit {
@@ -209,11 +196,10 @@ export class EntityFormComponent implements OnInit {
   model = signal<Record<string, any>>({});
   fieldErrors = signal<Record<string, string>>({});
   lookups = signal<Record<string, Array<{ value: string; label: string }>>>({});
-  relatedTabs = signal<Array<{ entityName: string; relationField: string; label: string }>>([]);
+  relatedTabs = signal<Array<{ entityName: string; relationField: string; label: string; relationType?: string }>>([]);
   relatedRows = signal<Record<number, any[]>>({});
+  manyToManyRelations = signal<MetaRelation[]>([]);
   activeTab = signal(0);
-  allGroups = signal<any[]>([]);
-  assignedGroupIds = signal<Set<string>>(new Set());
   saving = signal(false);
   error = signal('');
   message = signal('');
@@ -245,17 +231,43 @@ export class EntityFormComponent implements OnInit {
       this.entity.set(meta);
       const defForm = meta.forms?.find(f => f.isDefault) ?? meta.forms?.[0] ?? null;
       this.activeForm.set(defForm);
-      this.relatedTabs.set(defForm?.layout?.relatedTabs ?? []);
 
-      // Load FK lookup dropdowns from metadata relations
-      const lookupMap: Record<string, Array<{ value: string; label: string }>> = {};
-      for (const rel of meta.relations) {
-        if (rel.sourceEntityName === name && rel.targetEntityName) {
-          lookupMap[rel.sourceColumn] = await this.api.lookup(rel.targetEntityName);
+      // Build deduplicated related tabs from form layout + metadata (1:N, inverse N:1, inverse 1:1)
+      const tabMap = new Map<string, { entityName: string; relationField: string; label: string; relationType?: string }>();
+      for (const ft of (defForm?.layout?.relatedTabs ?? [])) {
+        tabMap.set(`${ft.entityName}:${ft.relationField}`, { ...ft, relationType: 'ONE_TO_MANY' });
+      }
+      const mnRels: MetaRelation[] = [];
+      for (const rel of meta.relations ?? []) {
+        if (rel.relationType === 'MANY_TO_MANY') {
+          mnRels.push(rel);
+        } else if (rel.relationType === 'ONE_TO_MANY' && rel.sourceEntityName === name) {
+          const key = `${rel.targetEntityName}:${rel.targetColumn}`;
+          if (!tabMap.has(key)) {
+            tabMap.set(key, {
+              entityName: rel.targetEntityName,
+              relationField: rel.targetColumn,
+              label: rel.displayLabel || rel.targetPluralName || rel.targetEntityName,
+              relationType: 'ONE_TO_MANY'
+            });
+          }
+        } else if ((rel.relationType === 'MANY_TO_ONE' || rel.relationType === 'ONE_TO_ONE') && rel.targetEntityName === name) {
+          const key = `${rel.sourceEntityName}:${rel.sourceColumn}`;
+          if (!tabMap.has(key)) {
+            tabMap.set(key, {
+              entityName: rel.sourceEntityName,
+              relationField: rel.sourceColumn,
+              label: rel.inverseLabel || rel.sourcePluralName || rel.sourceEntityName,
+              relationType: rel.relationType === 'ONE_TO_ONE' ? 'ONE_TO_ONE' : 'ONE_TO_MANY'
+            });
+          }
         }
       }
-      this.lookups.set(lookupMap);
+      this.relatedTabs.set(Array.from(tabMap.values()));
+      this.manyToManyRelations.set(mnRels);
+      this.activeTab.set(0);
 
+      let record: Record<string, any> | null = null;
       if (id === 'new') {
         const defaults: Record<string, any> = {};
         for (const f of meta.fields) {
@@ -269,49 +281,36 @@ export class EntityFormComponent implements OnInit {
         }
         this.model.set(defaults);
       } else {
-        const rec = await this.api.getRecord(name, id);
-        this.model.set({ ...rec });
-        await this.loadRelatedTabs(id);
-        if (name === 'lead') {
-          await this.loadLeadGroups(id);
+        record = await this.api.getRecord(name, id);
+        this.model.set({ ...record });
+      }
+
+      // Load FK lookup dropdowns for MANY_TO_ONE and ONE_TO_ONE relations where this entity holds the FK
+      const lookupMap: Record<string, Array<{ value: string; label: string }>> = {};
+      for (const rel of meta.relations ?? []) {
+        if ((rel.relationType === 'MANY_TO_ONE' || rel.relationType === 'ONE_TO_ONE')
+            && rel.sourceEntityName === name && rel.targetEntityName) {
+          const currentVal = record?.[rel.sourceColumn] ? String(record[rel.sourceColumn]) : undefined;
+          lookupMap[rel.sourceColumn] = await this.api.lookup(rel.targetEntityName, undefined, currentVal);
         }
+      }
+      this.lookups.set(lookupMap);
+
+      if (id !== 'new') {
+        await this.loadRelatedTabs(id);
       }
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Nepodařilo se načíst formulář.');
     }
   }
 
-  private async loadLeadGroups(leadId: string): Promise<void> {
-    try {
-      const [all, assigned] = await Promise.all([
-        this.api.listGroups(),
-        this.api.getLeadGroups(leadId)
-      ]);
-      this.allGroups.set(all);
-      this.assignedGroupIds.set(new Set(assigned.map((g: any) => g.id)));
-    } catch {
-      this.allGroups.set([]);
-      this.assignedGroupIds.set(new Set());
-    }
-  }
-
-  toggleLeadGroup(groupId: string): void {
-    const next = new Set(this.assignedGroupIds());
-    if (next.has(groupId)) next.delete(groupId);
-    else next.add(groupId);
-    this.assignedGroupIds.set(next);
-  }
-
-  async saveLeadGroups(): Promise<void> {
-    this.error.set('');
-    this.message.set('');
-    try {
-      await this.api.updateLeadGroups(this.recordId(), Array.from(this.assignedGroupIds()));
-      this.message.set('Skupiny leadu byly uloženy.');
-      await this.loadLeadGroups(this.recordId());
-    } catch (e: any) {
-      this.error.set(e?.error?.error ?? 'Uložení skupin leadu selhalo.');
-    }
+  refRelationForField(fieldName: string): MetaRelation | undefined {
+    const name = this.entityName();
+    return (this.entity()?.relations ?? []).find(
+      r => (r.relationType === 'MANY_TO_ONE' || r.relationType === 'ONE_TO_ONE')
+        && r.sourceEntityName === name
+        && r.sourceColumn === fieldName
+    );
   }
 
   private async loadRelatedTabs(id: string): Promise<void> {

@@ -49,14 +49,36 @@ public class DynamicDataController {
 
     @GetMapping("/data/{entityName}/lookup")
     public List<Map<String, Object>> lookup(@PathVariable String entityName,
-                                            @RequestParam(required = false) String search) {
-        return data.lookup(entityName, search);
+                                            @RequestParam(required = false) String search,
+                                            @RequestParam(required = false) String includeId) {
+        return data.lookup(entityName, search, includeId);
     }
 
     @GetMapping("/data/{entityName}/{id}")
     public Map<String, Object> get(@PathVariable String entityName, @PathVariable String id) {
         perms.require(resolveModule(entityName), PermissionService.Action.READ);
         return data.getById(entityName, id);
+    }
+
+    @GetMapping("/data/{entityName}/{id}/relations/{relationName}")
+    public Map<String, Object> getManyToMany(@PathVariable String entityName,
+                                             @PathVariable String id,
+                                             @PathVariable String relationName) {
+        perms.require(resolveModule(entityName), PermissionService.Action.READ);
+        return data.getManyToManyLinks(entityName, id, relationName);
+    }
+
+    @PutMapping("/data/{entityName}/{id}/relations/{relationName}")
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> updateManyToMany(@PathVariable String entityName,
+                                                @PathVariable String id,
+                                                @PathVariable String relationName,
+                                                @RequestBody Map<String, Object> body) {
+        perms.require(resolveModule(entityName), PermissionService.Action.UPDATE);
+        List<String> targetIds = body != null && body.get("targetIds") instanceof List<?> list
+                ? list.stream().filter(java.util.Objects::nonNull).map(String::valueOf).toList()
+                : List.of();
+        return data.updateManyToManyLinks(entityName, id, relationName, targetIds);
     }
 
     @PostMapping("/data/{entityName}")

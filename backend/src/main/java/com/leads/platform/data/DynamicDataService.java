@@ -284,8 +284,12 @@ public class DynamicDataService {
         return Map.of("deleted", true, "id", id);
     }
 
-    @SuppressWarnings("unchecked")
     public List<Map<String, Object>> lookup(String entityName, String search) {
+        return lookup(entityName, search, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> lookup(String entityName, String search, String includeId) {
         Map<String, Object> bundle = meta.getEntityBundle(entityName);
         String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
         String displayField = deployer.sanitizeIdent(String.valueOf(bundle.get("displayField")), "displayField");
@@ -309,11 +313,147 @@ public class DynamicDataService {
             params.add(username);
         }
         String whereSql = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
-        return jdbc.queryForList(
+        List<Map<String, Object>> rows = new ArrayList<>(jdbc.queryForList(
                 "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
                         "FROM " + table + whereSql + " ORDER BY " + displayField + " LIMIT 200",
                 params.toArray()
+        ));
+
+        if (includeId != null && !includeId.isBlank()) {
+            String trimmedId = includeId.trim();
+            boolean alreadyIncluded = rows.stream().anyMatch(r -> trimmedId.equals(String.valueOf(r.get("value"))));
+            if (!alreadyIncluded) {
+                try {
+                    UUID uuid = UUID.fromString(trimmedId);
+                    List<Object> incParams = new ArrayList<>();
+                    incParams.add(uuid);
+                    String incWhere = "id = ?";
+                    if ("lead".equals(entityName) && !perms.canSeeAllLeads()) {
+                        String username = AuditLogService.currentUsername();
+                        incWhere += " AND " + perms.leadVisibilitySql(table);
+                        incParams.add(username);
+                        incParams.add(username);
+                    }
+                    List<Map<String, Object>> selected = jdbc.queryForList(
+                            "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
+                                    "FROM " + table + " WHERE " + incWhere,
+                            incParams.toArray()
+                    );
+                    if (!selected.isEmpty()) {
+                        rows.add(0, selected.get(0));
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // Ignore malformed includeId
+                }
+            }
+        }
+        return rows;
+    }
+
+    public Map<String, Object> getManyToManyLinks(String entityName, String id, String relationName) {
+        Map<String, Object> rel = resolveManyToMany(entityName, relationName);
+        boolean isSource = entityName.equals(rel.get("sourceEntityName"));
+        String joinTable = deployer.sanitizeIdent(String.valueOf(rel.get("joinTable")), "joinTable");
+        String myJoinCol = deployer.sanitizeIdent(String.valueOf(rel.get(isSource ? "joinSourceColumn" : "joinTargetColumn")), "myJoinCol");
+        String otherJoinCol = deployer.sanitizeIdent(String.valueOf(rel.get(isSource ? "joinTargetColumn" : "joinSourceColumn")), "otherJoinCol");
+        String otherEntity = String.valueOf(rel.get(isSource ? "targetEntityName" : "sourceEntityName"));
+        String otherTable = deployer.sanitizeIdent(String.valueOf(rel.get(isSource ? "targetTableName" : "sourceTableName")), "otherTable");
+        String otherDisplayField = deployer.sanitizeIdent(String.valueOf(rel.get(isSource ? "targetDisplayField" : "sourceDisplayField")), "otherDisplayField");
+
+        // Ensure current record exists and user has access
+        getById(entityName, id);
+        UUID recordUuid = parseUuid(id, "id");
+
+        List<Object> params = new ArrayList<>();
+        params.add(recordUuid);
+        String visibility = "";
+        if ("lead".equals(otherEntity) && !perms.canSeeAllLeads()) {
+            String username = AuditLogService.currentUsername();
+            visibility = " AND " + perms.leadVisibilitySql("t");
+            params.add(username);
+            params.add(username);
+        }
+
+        List<Map<String, Object>> items = jdbc.queryForList(
+                "SELECT t.id::text AS id, COALESCE(CAST(t." + otherDisplayField + " AS TEXT), t.id::text) AS label " +
+                        "FROM " + otherTable + " t " +
+                        "JOIN " + joinTable + " j ON j." + otherJoinCol + " = t.id " +
+                        "WHERE j." + myJoinCol + " = ?" + visibility + " " +
+                        "ORDER BY label",
+                params.toArray()
         );
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("relation", rel);
+        result.put("otherEntityName", otherEntity);
+        result.put("otherDisplayField", otherDisplayField);
+        result.put("items", items);
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> updateManyToManyLinks(String entityName, String id, String relationName, List<String> targetIds) {
+        Map<String, Object> rel = resolveManyToMany(entityName, relationName);
+        boolean isSource = entityName.equals(rel.get("sourceEntityName"));
+        String joinTable = deployer.sanitizeIdent(String.valueOf(rel.get("joinTable")), "joinTable");
+        String myJoinCol = deployer.sanitizeIdent(String.valueOf(rel.get(isSource ? "joinSourceColumn" : "joinTargetColumn")), "myJoinCol");
+        String otherJoinCol = deployer.sanitizeIdent(String.valueOf(rel.get(isSource ? "joinTargetColumn" : "joinSourceColumn")), "otherJoinCol");
+        String otherEntity = String.valueOf(rel.get(isSource ? "targetEntityName" : "sourceEntityName"));
+
+        // Ensure current record exists and user has access
+        getById(entityName, id);
+        UUID recordUuid = parseUuid(id, "id");
+
+        List<String> cleanIds = targetIds == null ? List.of() : targetIds.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .distinct()
+                .toList();
+
+        if ("lead".equals(otherEntity) && !perms.canSeeAllLeads()) {
+            for (String tid : cleanIds) {
+                perms.requireLeadAccess(tid);
+            }
+            String username = AuditLogService.currentUsername();
+            jdbc.update(
+                    "DELETE FROM " + joinTable + " j USING leads l " +
+                            "WHERE j." + otherJoinCol + " = l.id AND j." + myJoinCol + " = ? AND " + perms.leadVisibilitySql("l"),
+                    recordUuid, username, username
+            );
+        } else {
+            jdbc.update("DELETE FROM " + joinTable + " WHERE " + myJoinCol + " = ?", recordUuid);
+        }
+
+        for (String tid : cleanIds) {
+            jdbc.update(
+                    "INSERT INTO " + joinTable + " (" + myJoinCol + ", " + otherJoinCol + ") VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    recordUuid, parseUuid(tid, "targetId")
+            );
+        }
+
+        audit.log("UPDATE_RELATION_MN", joinTable, id, Map.of("relation", relationName, "count", cleanIds.size()));
+        return getManyToManyLinks(entityName, id, relationName);
+    }
+
+    private Map<String, Object> resolveManyToMany(String entityName, String relationName) {
+        Map<String, Object> rel = meta.getRelationByName(relationName);
+        if (!"MANY_TO_MANY".equalsIgnoreCase(String.valueOf(rel.get("relationType")))) {
+            throw ApiException.badRequest("Vazba '" + relationName + "' není typu MANY_TO_MANY.");
+        }
+        boolean matches = entityName.equals(rel.get("sourceEntityName")) || entityName.equals(rel.get("targetEntityName"));
+        if (!matches) {
+            throw ApiException.badRequest("Vazba '" + relationName + "' nepatří k entitě '" + entityName + "'.");
+        }
+        return rel;
+    }
+
+    private static UUID parseUuid(String raw, String label) {
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest("Neplatné UUID pro parametr '" + label + "'.");
+        }
     }
 
     private void validate(String table,

@@ -51,12 +51,21 @@ export interface MetaRelation {
   name: string;
   sourceEntityName: string;
   sourceTableName?: string;
+  sourceDisplayName?: string;
+  sourcePluralName?: string;
+  sourceDisplayField?: string;
   targetEntityName: string;
   targetTableName?: string;
-  relationType: string;
+  targetDisplayName?: string;
+  targetPluralName?: string;
+  relationType: 'ONE_TO_ONE' | 'ONE_TO_MANY' | 'MANY_TO_ONE' | 'MANY_TO_MANY' | string;
   sourceColumn: string;
   targetColumn: string;
+  joinTable?: string | null;
+  joinSourceColumn?: string | null;
+  joinTargetColumn?: string | null;
   displayLabel: string;
+  inverseLabel?: string | null;
   targetDisplayField: string;
   onDeleteAction: string;
 }

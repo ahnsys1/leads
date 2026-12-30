@@ -32,6 +32,9 @@ export class ApiService {
   createRelation(body: any): Promise<MetaEntityBundle> {
     return firstValueFrom(this.http.post<MetaEntityBundle>(`${API_BASE}/metadata/relations`, body));
   }
+  deleteRelation(relationId: string): Promise<MetaEntityBundle> {
+    return firstValueFrom(this.http.delete<MetaEntityBundle>(`${API_BASE}/metadata/relations/${relationId}`));
+  }
   saveValidation(entityName: string, rule: any): Promise<MetaEntityBundle> {
     return firstValueFrom(this.http.post<MetaEntityBundle>(`${API_BASE}/metadata/entities/${entityName}/validations`, rule));
   }
@@ -133,9 +136,17 @@ export class ApiService {
   deleteRecord(entityName: string, id: string): Promise<any> {
     return firstValueFrom(this.http.delete(`${API_BASE}/data/${entityName}/${id}`));
   }
-  lookup(entityName: string, search?: string): Promise<Array<{ value: string; label: string }>> {
-    const params = search?.trim() ? new HttpParams().set('search', search.trim()) : undefined;
+  lookup(entityName: string, search?: string, includeId?: string): Promise<Array<{ value: string; label: string }>> {
+    let params = new HttpParams();
+    if (search?.trim()) params = params.set('search', search.trim());
+    if (includeId?.trim()) params = params.set('includeId', includeId.trim());
     return firstValueFrom(this.http.get<Array<{ value: string; label: string }>>(`${API_BASE}/data/${entityName}/lookup`, { params }));
+  }
+  getManyToManyLinks(entityName: string, id: string, relationName: string): Promise<{ relation: any; otherEntityName: string; otherDisplayField: string; items: Array<{ id: string; label: string }> }> {
+    return firstValueFrom(this.http.get<any>(`${API_BASE}/data/${entityName}/${id}/relations/${relationName}`));
+  }
+  updateManyToManyLinks(entityName: string, id: string, relationName: string, targetIds: string[]): Promise<{ relation: any; otherEntityName: string; otherDisplayField: string; items: Array<{ id: string; label: string }> }> {
+    return firstValueFrom(this.http.put<any>(`${API_BASE}/data/${entityName}/${id}/relations/${relationName}`, { targetIds }));
   }
   convertLead(leadId: string, opportunityName?: string): Promise<any> {
     return firstValueFrom(this.http.post(`${API_BASE}/leads/${leadId}/convert`, { opportunityName }));
