@@ -1,6 +1,6 @@
 package com.leads.platform.metadata.web;
 
-import com.leads.platform.auth.PermissionService;
+import com.leads.platform.auth.application.PermissionService;
 import com.leads.platform.metadata.application.MetadataApplicationService;
 import com.leads.platform.metadata.application.VersionService;
 import org.springframework.web.bind.annotation.*;

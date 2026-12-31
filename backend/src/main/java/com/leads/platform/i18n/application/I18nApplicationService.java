@@ -1,6 +1,6 @@
 package com.leads.platform.i18n.application;
 
-import com.leads.platform.auth.PermissionService;
+import com.leads.platform.auth.application.PermissionService;
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
 import com.leads.platform.i18n.domain.I18nRepository;

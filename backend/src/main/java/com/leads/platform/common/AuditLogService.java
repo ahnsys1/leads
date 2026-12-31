@@ -1,6 +1,6 @@
 package com.leads.platform.common;
 
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.leads.platform.common.domain.AuditLogRepository;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -9,17 +9,16 @@ import java.util.Map;
 
 @Service
 public class AuditLogService {
-    private final JdbcTemplate jdbc;
+    private final AuditLogRepository repository;
     private final JsonHelper json;
 
-    public AuditLogService(JdbcTemplate jdbc, JsonHelper json) {
-        this.jdbc = jdbc;
+    public AuditLogService(AuditLogRepository repository, JsonHelper json) {
+        this.repository = repository;
         this.json = json;
     }
 
     public void log(String action, String entityName, String recordId, Map<String, Object> details) {
-        jdbc.update(
-                "INSERT INTO app_audit_log (username, action, entity_name, record_id, details_json) VALUES (?, ?, ?, ?, ?::jsonb)",
+        repository.save(
                 currentUsername(), action, entityName, recordId, json.toJson(details != null ? details : Map.of())
         );
     }

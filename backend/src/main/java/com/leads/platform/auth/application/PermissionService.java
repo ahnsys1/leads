@@ -1,8 +1,8 @@
-package com.leads.platform.auth;
+package com.leads.platform.auth.application;
 
+import com.leads.platform.auth.domain.PermissionRepository;
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -17,10 +17,10 @@ public class PermissionService {
         LIST, READ, CREATE, UPDATE, DELETE
     }
 
-    private final JdbcTemplate jdbc;
+    private final PermissionRepository permissions;
 
-    public PermissionService(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public PermissionService(PermissionRepository permissions) {
+        this.permissions = permissions;
     }
 
     public boolean isAdmin() {
@@ -43,18 +43,7 @@ public class PermissionService {
             case UPDATE -> "p.can_update";
             case DELETE -> "p.can_delete";
         };
-        Boolean allowed = jdbc.queryForObject(
-                "SELECT EXISTS (" +
-                        "  SELECT 1 FROM app_users u " +
-                        "  JOIN app_user_roles ur ON ur.user_id = u.id " +
-                        "  JOIN app_role_module_permissions p ON p.role_id = ur.role_id " +
-                        "  JOIN app_modules m ON m.id = p.module_id " +
-                        "  WHERE u.username = ? AND u.active = TRUE AND m.active = TRUE " +
-                        "    AND m.code = ? AND " + col + " = TRUE" +
-                        ")",
-                Boolean.class, username, moduleCode
-        );
-        return Boolean.TRUE.equals(allowed);
+        return permissions.hasModulePermission(username, moduleCode, col);
     }
 
     public void require(String moduleCode, Action action) {
@@ -87,11 +76,7 @@ public class PermissionService {
     public boolean canAccessLead(String leadId) {
         if (canSeeAllLeads()) return true;
         String username = AuditLogService.currentUsername();
-        Boolean allowed = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM leads l WHERE l.id = ?::uuid AND " + leadVisibilitySql("l") + ")",
-                Boolean.class, leadId, username, username
-        );
-        return Boolean.TRUE.equals(allowed);
+        return permissions.canAccessLead(leadId, username, leadVisibilitySql("l"));
     }
 
     public void requireLeadAccess(String leadId) {
@@ -103,24 +88,7 @@ public class PermissionService {
     }
 
     public List<Map<String, Object>> getUserModulesWithPermissions(String username) {
-        return jdbc.queryForList(
-                "SELECT m.code, m.name, m.description, m.category, m.icon, m.route, m.entity_name AS \"entityName\", " +
-                        "       m.sort_order AS \"sortOrder\", " +
-                        "       BOOL_OR(p.can_list)   AS \"canList\", " +
-                        "       BOOL_OR(p.can_read)   AS \"canRead\", " +
-                        "       BOOL_OR(p.can_create) AS \"canCreate\", " +
-                        "       BOOL_OR(p.can_update) AS \"canUpdate\", " +
-                        "       BOOL_OR(p.can_delete) AS \"canDelete\" " +
-                        "FROM app_users u " +
-                        "JOIN app_user_roles ur ON ur.user_id = u.id " +
-                        "JOIN app_role_module_permissions p ON p.role_id = ur.role_id " +
-                        "JOIN app_modules m ON m.id = p.module_id " +
-                        "WHERE u.username = ? AND u.active = TRUE AND m.active = TRUE " +
-                        "GROUP BY m.id, m.code, m.name, m.description, m.category, m.icon, m.route, m.entity_name, m.sort_order " +
-                        "HAVING BOOL_OR(p.can_list OR p.can_read OR p.can_create OR p.can_update OR p.can_delete) = TRUE " +
-                        "ORDER BY m.sort_order, m.name",
-                username
-        );
+        return permissions.findUserModulesWithPermissions(username);
     }
 
     public Map<String, Map<String, Boolean>> getPermissionMap(String username) {
@@ -139,12 +107,6 @@ public class PermissionService {
     }
 
     public List<String> getUserRoles(String username) {
-        return jdbc.queryForList(
-                "SELECT r.code FROM app_roles r " +
-                        "JOIN app_user_roles ur ON ur.role_id = r.id " +
-                        "JOIN app_users u ON u.id = ur.user_id " +
-                        "WHERE u.username = ? ORDER BY r.code",
-                String.class, username
-        );
+        return permissions.findUserRoles(username);
     }
 }

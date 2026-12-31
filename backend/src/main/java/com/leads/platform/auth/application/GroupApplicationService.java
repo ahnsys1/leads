@@ -1,6 +1,6 @@
 package com.leads.platform.auth.application;
 
-import com.leads.platform.auth.PermissionService;
+import com.leads.platform.auth.application.PermissionService;
 import com.leads.platform.auth.domain.CrmGroup;
 import com.leads.platform.auth.domain.GroupRepository;
 import com.leads.platform.auth.domain.UserAccount;

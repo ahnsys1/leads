@@ -1,4 +1,4 @@
-package com.leads.platform.auth;
+package com.leads.platform.auth.infrastructure;
 
 import com.leads.platform.common.JsonHelper;
 import org.springframework.beans.factory.annotation.Value;

@@ -1,6 +1,6 @@
 package com.leads.platform.data.web;
 
-import com.leads.platform.auth.PermissionService;
+import com.leads.platform.auth.application.PermissionService;
 import com.leads.platform.data.application.DynamicDataService;
 import com.leads.platform.data.application.LeadConversionService;
 import com.leads.platform.metadata.application.MetadataApplicationService;

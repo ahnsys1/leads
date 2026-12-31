@@ -1,6 +1,6 @@
 package com.leads.platform.reporting.application;
 
-import com.leads.platform.auth.PermissionService;
+import com.leads.platform.auth.application.PermissionService;
 import com.leads.platform.common.ApiException;
 import com.leads.platform.metadata.application.MetadataApplicationService;
 import com.leads.platform.metadata.domain.SchemaDeployer;

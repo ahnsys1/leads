@@ -1,6 +1,6 @@
 package com.leads.platform.auth.application;
 
-import com.leads.platform.auth.PermissionService;
+import com.leads.platform.auth.application.PermissionService;
 import com.leads.platform.auth.domain.AppModule;
 import com.leads.platform.auth.domain.ModuleRepository;
 import com.leads.platform.auth.domain.PasswordHasher;

@@ -1,4 +1,4 @@
-package com.leads.platform.auth;
+package com.leads.platform.auth.infrastructure;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

@@ -1,7 +1,7 @@
 package com.leads.platform.auth.application;
 
-import com.leads.platform.auth.JwtService;
-import com.leads.platform.auth.PermissionService;
+import com.leads.platform.auth.infrastructure.JwtService;
+import com.leads.platform.auth.application.PermissionService;
 import com.leads.platform.auth.domain.PasswordHasher;
 import com.leads.platform.auth.domain.UserAccount;
 import com.leads.platform.auth.domain.UserRepository;
