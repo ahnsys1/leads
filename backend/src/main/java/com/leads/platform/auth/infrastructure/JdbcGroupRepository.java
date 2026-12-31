@@ -96,6 +96,22 @@ public class JdbcGroupRepository implements GroupRepository {
     }
 
     @Override
+    public void addMember(UUID groupId, UUID userId) {
+        jdbc.update(
+                "INSERT INTO group_members (group_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                groupId, userId
+        );
+    }
+
+    @Override
+    public void removeMember(UUID groupId, UUID userId) {
+        jdbc.update(
+                "DELETE FROM group_members WHERE group_id = ? AND user_id = ?",
+                groupId, userId
+        );
+    }
+
+    @Override
     public List<Map<String, Object>> findMembers(UUID groupId) {
         return jdbc.queryForList(
                 "SELECT u.id::text, u.username, u.full_name AS \"fullName\", u.email " +

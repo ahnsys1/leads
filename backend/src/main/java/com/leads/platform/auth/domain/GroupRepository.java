@@ -13,6 +13,8 @@ public interface GroupRepository {
     void update(CrmGroup group);
     void deleteById(UUID id);
     void replaceMembers(UUID groupId, List<UUID> userIds);
+    void addMember(UUID groupId, UUID userId);
+    void removeMember(UUID groupId, UUID userId);
     List<Map<String, Object>> findMembers(UUID groupId);
     List<Map<String, Object>> findGroupLeads(UUID groupId, boolean canSeeAllLeads, String leadVisibilitySql, String username);
     void replaceGroupLeads(UUID groupId, List<UUID> leadIds, boolean canSeeAllLeads, String leadVisibilitySql, String username);

@@ -44,10 +44,26 @@ public class JdbcUserRepository implements UserRepository {
 
     @Override
     public List<UserAccount> findAllActive() {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id::text, username, email, full_name, password_hash, active, created_at, updated_at " +
-                        "FROM app_users WHERE active = TRUE ORDER BY full_name, username"
-        );
+        return findAllActive(null);
+    }
+
+    @Override
+    public List<UserAccount> findAllActive(String search) {
+        List<Map<String, Object>> rows;
+        if (search != null && !search.isBlank()) {
+            String pattern = "%" + search.trim() + "%";
+            rows = jdbc.queryForList(
+                    "SELECT id::text, username, email, full_name, password_hash, active, created_at, updated_at " +
+                            "FROM app_users WHERE active = TRUE AND (username ILIKE ? OR email ILIKE ? OR full_name ILIKE ?) " +
+                            "ORDER BY full_name, username",
+                    pattern, pattern, pattern
+            );
+        } else {
+            rows = jdbc.queryForList(
+                    "SELECT id::text, username, email, full_name, password_hash, active, created_at, updated_at " +
+                            "FROM app_users WHERE active = TRUE ORDER BY full_name, username"
+            );
+        }
         return rows.stream().map(r -> mapRow(r, false)).toList();
     }
 

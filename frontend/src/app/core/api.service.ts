@@ -232,8 +232,9 @@ export class ApiService {
   getGroup(groupId: string): Promise<any> {
     return firstValueFrom(this.http.get<any>(`${API_BASE}/groups/${groupId}`));
   }
-  listGroupUsers(): Promise<any[]> {
-    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/groups/users`));
+  listGroupUsers(search?: string): Promise<any[]> {
+    const params = search?.trim() ? new HttpParams().set('search', search.trim()) : undefined;
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/groups/users`, { params }));
   }
   createGroup(body: { name: string; description?: string; userIds?: string[] }): Promise<any> {
     return firstValueFrom(this.http.post<any>(`${API_BASE}/groups`, body));
@@ -246,6 +247,12 @@ export class ApiService {
   }
   updateGroupMembers(groupId: string, userIds: string[]): Promise<any> {
     return firstValueFrom(this.http.put(`${API_BASE}/groups/${groupId}/members`, { userIds }));
+  }
+  addGroupMember(groupId: string, userId: string): Promise<{ groupId: string; members: any[] }> {
+    return firstValueFrom(this.http.post<{ groupId: string; members: any[] }>(`${API_BASE}/groups/${groupId}/members/${userId}`, {}));
+  }
+  removeGroupMember(groupId: string, userId: string): Promise<{ groupId: string; members: any[] }> {
+    return firstValueFrom(this.http.delete<{ groupId: string; members: any[] }>(`${API_BASE}/groups/${groupId}/members/${userId}`));
   }
   updateGroupLeads(groupId: string, leadIds: string[]): Promise<any> {
     return firstValueFrom(this.http.put(`${API_BASE}/groups/${groupId}/leads`, { leadIds }));

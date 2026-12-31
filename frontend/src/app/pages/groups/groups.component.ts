@@ -76,26 +76,112 @@ import { AuthService } from '../../core/auth.service';
 
           <div class="section-block">
             <div class="section-head">
-              <h4>Členové skupiny (Uživatelé ↔ Skupina)</h4>
-              @if (auth.can('groups', 'update')) {
-                <button class="btn btn-sm btn-primary" (click)="saveMembers()">Uložit členy ({{ memberIds().size }})</button>
-              }
+              <h4>Členové skupiny ({{ group.members?.length || 0 }})</h4>
             </div>
-            <div class="chip-grid">
-              @for (u of users(); track u.id) {
-                <label class="chip-item" [class.checked]="memberIds().has(u.id)">
-                  <input type="checkbox"
-                         [disabled]="!auth.can('groups', 'update')"
-                         [checked]="memberIds().has(u.id)"
-                         (change)="toggleMember(u.id)" />
-                  <span>
-                    <strong>{{ u.fullName }}</strong>
-                    <span class="mono muted"> ({{ u.username }})</span>
-                  </span>
-                </label>
-              } @empty {
-                <div class="muted small">Žádní aktivní uživatelé.</div>
-              }
+            <div class="table-wrap mb-3">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Jméno</th>
+                    <th>Uživatelské jméno</th>
+                    <th>E-mail</th>
+                    <th style="width: 110px;">Akce</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of group.members || []; track m.id) {
+                    <tr>
+                      <td><strong>{{ m.fullName }}</strong></td>
+                      <td class="mono muted">{{ m.username }}</td>
+                      <td class="muted">{{ m.email }}</td>
+                      <td>
+                        @if (auth.can('groups', 'update')) {
+                          <button type="button"
+                                  class="btn btn-sm btn-danger"
+                                  [disabled]="busyUserIds().has(m.id)"
+                                  (click)="removeMember(m.id)">
+                            Odebrat
+                          </button>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="4" class="muted">V této skupině zatím nejsou žádní uživatelé.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <div class="field lead-search">
+              <label for="user-search">Vyhledat uživatele pro přiřazení</label>
+              <div class="lead-search-controls">
+                <input id="user-search"
+                       [(ngModel)]="userSearch"
+                       (keydown.enter)="searchUsers()"
+                       placeholder="Jméno, uživatelské jméno nebo e-mail" />
+                <button type="button"
+                        class="btn btn-sm btn-primary"
+                        (click)="searchUsers()"
+                        [disabled]="searchingUsers()">
+                  {{ searchingUsers() ? 'Hledám…' : 'Hledat' }}
+                </button>
+                @if (userSearch) {
+                  <button type="button"
+                          class="btn btn-sm"
+                          (click)="clearUserSearch()"
+                          [disabled]="searchingUsers()">
+                    Zrušit hledání
+                  </button>
+                }
+              </div>
+              <div class="muted small">Zaškrtnutím uživatele ho ihned přiřadíte do vybrané skupiny, odškrtnutím nebo tlačítkem Odebrat ho ze skupiny odstraníte.</div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width: 44px;"></th>
+                    <th>Uživatel</th>
+                    <th>Uživatelské jméno</th>
+                    <th>E-mail</th>
+                    <th style="width: 110px;">Stav</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (u of users(); track u.id) {
+                    <tr [class.member-row]="memberIds().has(u.id)">
+                      <td>
+                        <input type="checkbox"
+                               [disabled]="!auth.can('groups', 'update') || busyUserIds().has(u.id)"
+                               [checked]="memberIds().has(u.id)"
+                               (change)="onUserCheckboxChange(u.id, $event)" />
+                      </td>
+                      <td><strong>{{ u.fullName }}</strong></td>
+                      <td class="mono muted">{{ u.username }}</td>
+                      <td class="muted">{{ u.email }}</td>
+                      <td>
+                        @if (memberIds().has(u.id)) {
+                          @if (auth.can('groups', 'update')) {
+                            <button type="button"
+                                    class="btn btn-sm btn-danger"
+                                    [disabled]="busyUserIds().has(u.id)"
+                                    (click)="removeMember(u.id)">
+                              Odebrat
+                            </button>
+                          } @else {
+                            <span class="member-badge">Ve skupině</span>
+                          }
+                        } @else {
+                          <span class="muted small">Nepřiřazen</span>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="muted">Žádní uživatelé nenalezeni.</td></tr>
+                  }
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -191,6 +277,11 @@ import { AuthService } from '../../core/auth.service';
     .lead-search-controls input { flex: 1; min-width: 0; }
     .lead-pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
     .lead-pagination span { color: var(--text-muted); font-size: 12px; text-align: center; }
+    .member-row { background: var(--primary-soft); }
+    .member-badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+      background: var(--primary-soft); color: var(--primary); font-weight: 500;
+    }
     .chip-grid { display: flex; flex-wrap: wrap; gap: 8px; }
     .chip-item {
       display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
@@ -209,12 +300,15 @@ export class GroupsComponent implements OnInit {
   leadIds = signal<Set<string>>(new Set());
   leadPage = signal(0);
   leadTotal = signal(0);
+  searchingUsers = signal(false);
   searchingLeads = signal(false);
+  busyUserIds = signal<Set<string>>(new Set());
   error = signal('');
   message = signal('');
 
   newGroup = { name: '', description: '' };
   editGroup = { name: '', description: '' };
+  userSearch = '';
   leadSearch = '';
   readonly leadPageSize = 10;
 
@@ -233,7 +327,7 @@ export class GroupsComponent implements OnInit {
     try {
       const [groups, users] = await Promise.all([
         this.api.listGroups(),
-        this.api.listGroupUsers().catch(() => [])
+        this.api.listGroupUsers(this.userSearch).catch(() => [])
       ]);
       this.groups.set(groups);
       this.users.set(users);
@@ -314,25 +408,84 @@ export class GroupsComponent implements OnInit {
     }
   }
 
-  toggleMember(userId: string): void {
-    const next = new Set(this.memberIds());
-    if (next.has(userId)) next.delete(userId);
-    else next.add(userId);
-    this.memberIds.set(next);
+  async searchUsers(): Promise<void> {
+    this.error.set('');
+    this.searchingUsers.set(true);
+    try {
+      const users = await this.api.listGroupUsers(this.userSearch);
+      this.users.set(users);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Nepodařilo se vyhledat uživatele.');
+    } finally {
+      this.searchingUsers.set(false);
+    }
   }
 
-  async saveMembers(): Promise<void> {
+  async clearUserSearch(): Promise<void> {
+    this.userSearch = '';
+    await this.searchUsers();
+  }
+
+  async onUserCheckboxChange(userId: string, event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const shouldAdd = input.checked;
+    if (shouldAdd) {
+      await this.addMember(userId, input);
+    } else {
+      await this.removeMember(userId, input);
+    }
+  }
+
+  async addMember(userId: string, checkbox?: HTMLInputElement): Promise<void> {
     const g = this.selectedGroup();
     if (!g) return;
     this.error.set('');
     this.message.set('');
+    this.setUserBusy(userId, true);
     try {
-      await this.api.updateGroupMembers(g.id, Array.from(this.memberIds()));
-      this.message.set('Členové skupiny byli uloženi.');
-      await this.loadAll(g.id);
+      const res = await this.api.addGroupMember(g.id, userId);
+      this.applyGroupMembers(g.id, res.members);
+      this.message.set('Uživatel byl přiřazen do skupiny.');
     } catch (e: any) {
-      this.error.set(e?.error?.error ?? 'Uložení členů selhalo.');
+      if (checkbox) checkbox.checked = false;
+      this.error.set(e?.error?.error ?? 'Přiřazení uživatele selhalo.');
+    } finally {
+      this.setUserBusy(userId, false);
     }
+  }
+
+  async removeMember(userId: string, checkbox?: HTMLInputElement): Promise<void> {
+    const g = this.selectedGroup();
+    if (!g) return;
+    this.error.set('');
+    this.message.set('');
+    this.setUserBusy(userId, true);
+    try {
+      const res = await this.api.removeGroupMember(g.id, userId);
+      this.applyGroupMembers(g.id, res.members);
+      this.message.set('Uživatel byl odebrán ze skupiny.');
+    } catch (e: any) {
+      if (checkbox) checkbox.checked = true;
+      this.error.set(e?.error?.error ?? 'Odebrání uživatele selhalo.');
+    } finally {
+      this.setUserBusy(userId, false);
+    }
+  }
+
+  private setUserBusy(userId: string, busy: boolean): void {
+    const next = new Set(this.busyUserIds());
+    if (busy) next.add(userId);
+    else next.delete(userId);
+    this.busyUserIds.set(next);
+  }
+
+  private applyGroupMembers(groupId: string, members: any[]): void {
+    this.memberIds.set(new Set(members.map((m: any) => m.id)));
+    const current = this.selectedGroup();
+    if (current && current.id === groupId) {
+      this.selectedGroup.set({ ...current, members });
+    }
+    this.groups.set(this.groups().map(g => g.id === groupId ? { ...g, members } : g));
   }
 
   toggleLead(leadId: string): void {

@@ -51,8 +51,12 @@ public class GroupApplicationService {
     }
 
     public List<Map<String, Object>> listAssignableUsers() {
+        return listAssignableUsers(null);
+    }
+
+    public List<Map<String, Object>> listAssignableUsers(String search) {
         perms.require(MODULE, PermissionService.Action.READ);
-        return users.findAllActive().stream().map(this::toMemberOption).toList();
+        return users.findAllActive(search).stream().map(this::toMemberOption).toList();
     }
 
     public Map<String, Object> getGroup(String groupId) {
@@ -111,6 +115,30 @@ public class GroupApplicationService {
         List<UUID> parsed = userIds.stream().map(u -> parseUuid(u, "userId")).toList();
         groups.replaceMembers(gid, parsed);
         audit.log("UPDATE_GROUP_MEMBERS", "group_members", groupId, Map.of("count", parsed.size()));
+        return Map.of("groupId", groupId, "members", groups.findMembers(gid));
+    }
+
+    @Transactional
+    public Map<String, Object> addGroupMember(String groupId, String userId) {
+        perms.require(MODULE, PermissionService.Action.UPDATE);
+        UUID gid = parseUuid(groupId, "groupId");
+        UUID uid = parseUuid(userId, "userId");
+        if (!groups.existsById(gid)) throw ApiException.notFound("Skupina nebyla nalezena.");
+        UserAccount user = users.findById(uid).orElseThrow(() -> ApiException.notFound("Uživatel nebyl nalezen."));
+        if (!user.isActive()) throw ApiException.badRequest("Do skupiny lze přiřadit pouze aktivního uživatele.");
+        groups.addMember(gid, uid);
+        audit.log("ADD_GROUP_MEMBER", "group_members", groupId, Map.of("userId", userId));
+        return Map.of("groupId", groupId, "members", groups.findMembers(gid));
+    }
+
+    @Transactional
+    public Map<String, Object> removeGroupMember(String groupId, String userId) {
+        perms.require(MODULE, PermissionService.Action.UPDATE);
+        UUID gid = parseUuid(groupId, "groupId");
+        UUID uid = parseUuid(userId, "userId");
+        if (!groups.existsById(gid)) throw ApiException.notFound("Skupina nebyla nalezena.");
+        groups.removeMember(gid, uid);
+        audit.log("REMOVE_GROUP_MEMBER", "group_members", groupId, Map.of("userId", userId));
         return Map.of("groupId", groupId, "members", groups.findMembers(gid));
     }
 

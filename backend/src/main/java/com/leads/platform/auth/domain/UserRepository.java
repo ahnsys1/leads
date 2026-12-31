@@ -15,4 +15,5 @@ public interface UserRepository {
     List<String> findRoleCodesByUserId(UUID userId);
     void deleteById(UUID id);
     List<UserAccount> findAllActive();
+    List<UserAccount> findAllActive(String search);
 }

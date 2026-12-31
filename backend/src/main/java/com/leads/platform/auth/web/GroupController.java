@@ -22,8 +22,8 @@ public class GroupController {
     }
 
     @GetMapping("/groups/users")
-    public List<Map<String, Object>> listAssignableUsers() {
-        return groupService.listAssignableUsers();
+    public List<Map<String, Object>> listAssignableUsers(@RequestParam(required = false) String search) {
+        return groupService.listAssignableUsers(search);
     }
 
     @GetMapping("/groups/{groupId}")
@@ -49,6 +49,16 @@ public class GroupController {
     @PutMapping("/groups/{groupId}/members")
     public Map<String, Object> updateGroupMembers(@PathVariable String groupId, @RequestBody Map<String, Object> body) {
         return groupService.updateGroupMembers(groupId, toStringList(body.get("userIds")));
+    }
+
+    @PostMapping("/groups/{groupId}/members/{userId}")
+    public Map<String, Object> addGroupMember(@PathVariable String groupId, @PathVariable String userId) {
+        return groupService.addGroupMember(groupId, userId);
+    }
+
+    @DeleteMapping("/groups/{groupId}/members/{userId}")
+    public Map<String, Object> removeGroupMember(@PathVariable String groupId, @PathVariable String userId) {
+        return groupService.removeGroupMember(groupId, userId);
     }
 
     @PutMapping("/groups/{groupId}/leads")
