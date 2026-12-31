@@ -1,4 +1,4 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -6,6 +6,7 @@ import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { MetaEntityBundle, MetaField, MetaForm, MetaRelation, MetaValidationRule } from '../../core/models';
 import { ManyToManyPickerComponent } from '../../shared/many-to-many-picker.component';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../shared/table-sort';
 
 @Component({
   selector: 'app-entity-form',
@@ -154,10 +155,23 @@ import { ManyToManyPickerComponent } from '../../shared/many-to-many-picker.comp
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
-                  <tr><th>ID</th><th>Název / Předmět</th><th>Stav</th><th>Datum</th></tr>
+                  <tr>
+                    <th class="sortable" [class.sorted]="relatedSort()?.column === 'id'" (click)="sortRelated('id')">
+                      ID<span class="sort-indicator">{{ ind('id') }}</span>
+                    </th>
+                    <th class="sortable" [class.sorted]="relatedSort()?.column === 'label'" (click)="sortRelated('label')">
+                      Název / Předmět<span class="sort-indicator">{{ ind('label') }}</span>
+                    </th>
+                    <th class="sortable" [class.sorted]="relatedSort()?.column === 'status'" (click)="sortRelated('status')">
+                      Stav<span class="sort-indicator">{{ ind('status') }}</span>
+                    </th>
+                    <th class="sortable" [class.sorted]="relatedSort()?.column === 'date'" (click)="sortRelated('date')">
+                      Datum<span class="sort-indicator">{{ ind('date') }}</span>
+                    </th>
+                  </tr>
                 </thead>
                 <tbody>
-                  @for (r of relatedRows()[activeTab()] || []; track r.id) {
+                  @for (r of sortedRelatedRows(); track r.id) {
                     <tr>
                       <td class="mono">{{ (r.id + '').slice(0, 8) }}…</td>
                       <td>
@@ -200,9 +214,18 @@ export class EntityFormComponent implements OnInit {
   relatedRows = signal<Record<number, any[]>>({});
   manyToManyRelations = signal<MetaRelation[]>([]);
   activeTab = signal(0);
+  relatedSort = signal<TableSortState | null>(null);
+  sortedRelatedRows = computed(() => sortRows(this.relatedRows()[this.activeTab()] || [], this.relatedSort(), {
+    label: (r: any) => r.subject || r.name || r.full_name || r.title || r.id,
+    status: (r: any) => r.status || r.stage_code || '',
+    date: (r: any) => r.due_date || r.expected_close || r.created_at || ''
+  }));
   saving = signal(false);
   error = signal('');
   message = signal('');
+
+  ind(col: string): string { return sortIndicator(this.relatedSort(), col); }
+  sortRelated(col: string): void { this.relatedSort.set(toggleSort(this.relatedSort(), col)); }
 
   constructor(
     private route: ActivatedRoute,

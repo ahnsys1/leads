@@ -1,9 +1,10 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../core/api.service';
 import { MetaEntityBundle } from '../../../core/models';
 import { VersionHistoryComponent } from '../../../shared/version-history.component';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../../shared/table-sort';
 
 @Component({
   selector: 'app-workflow-designer',
@@ -80,9 +81,15 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Pole</th>
-                  <th style="width:180px">Operátor</th>
-                  <th>Hodnota</th>
+                  <th class="sortable" [class.sorted]="condSort()?.column === 'field'" (click)="sortConditions('field')">
+                    Pole<span class="sort-indicator">{{ ind(condSort(), 'field') }}</span>
+                  </th>
+                  <th class="sortable" style="width:180px" [class.sorted]="condSort()?.column === 'operator'" (click)="sortConditions('operator')">
+                    Operátor<span class="sort-indicator">{{ ind(condSort(), 'operator') }}</span>
+                  </th>
+                  <th class="sortable" [class.sorted]="condSort()?.column === 'value'" (click)="sortConditions('value')">
+                    Hodnota<span class="sort-indicator">{{ ind(condSort(), 'value') }}</span>
+                  </th>
                   <th class="text-right" style="width:100px">Akce</th>
                 </tr>
               </thead>
@@ -129,9 +136,15 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
             <table class="data-table">
               <thead>
                 <tr>
-                  <th style="width:185px">Typ akce</th>
-                  <th>Parametr (Pole / Předmět / Zpráva)</th>
-                  <th style="width:200px">Hodnota / Počet dní</th>
+                  <th class="sortable" style="width:185px" [class.sorted]="actionSort()?.column === 'type'" (click)="sortActions('type')">
+                    Typ akce<span class="sort-indicator">{{ ind(actionSort(), 'type') }}</span>
+                  </th>
+                  <th class="sortable" [class.sorted]="actionSort()?.column === 'param'" (click)="sortActions('param')">
+                    Parametr (Pole / Předmět / Zpráva)<span class="sort-indicator">{{ ind(actionSort(), 'param') }}</span>
+                  </th>
+                  <th class="sortable" style="width:200px" [class.sorted]="actionSort()?.column === 'val'" (click)="sortActions('val')">
+                    Hodnota / Počet dní<span class="sort-indicator">{{ ind(actionSort(), 'val') }}</span>
+                  </th>
                   <th class="text-right" style="width:100px">Akce</th>
                 </tr>
               </thead>
@@ -185,9 +198,30 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
           </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Workflow</th><th>Entita</th><th>Trigger</th><th>Stav</th><th>Výsledek</th><th>Čas</th></tr></thead>
+              <thead>
+                <tr>
+                  <th class="sortable" [class.sorted]="execSort()?.column === 'workflowCode'" (click)="sortExecs('workflowCode')">
+                    Workflow<span class="sort-indicator">{{ ind(execSort(), 'workflowCode') }}</span>
+                  </th>
+                  <th class="sortable" [class.sorted]="execSort()?.column === 'entityName'" (click)="sortExecs('entityName')">
+                    Entita<span class="sort-indicator">{{ ind(execSort(), 'entityName') }}</span>
+                  </th>
+                  <th class="sortable" [class.sorted]="execSort()?.column === 'triggerEvent'" (click)="sortExecs('triggerEvent')">
+                    Trigger<span class="sort-indicator">{{ ind(execSort(), 'triggerEvent') }}</span>
+                  </th>
+                  <th class="sortable" [class.sorted]="execSort()?.column === 'status'" (click)="sortExecs('status')">
+                    Stav<span class="sort-indicator">{{ ind(execSort(), 'status') }}</span>
+                  </th>
+                  <th class="sortable" [class.sorted]="execSort()?.column === 'message'" (click)="sortExecs('message')">
+                    Výsledek<span class="sort-indicator">{{ ind(execSort(), 'message') }}</span>
+                  </th>
+                  <th class="sortable" [class.sorted]="execSort()?.column === 'executedAt'" (click)="sortExecs('executedAt')">
+                    Čas<span class="sort-indicator">{{ ind(execSort(), 'executedAt') }}</span>
+                  </th>
+                </tr>
+              </thead>
               <tbody>
-                @for (ex of executions(); track ex.id) {
+                @for (ex of sortedExecutions(); track ex.id) {
                   <tr>
                     <td class="mono">{{ ex.workflowCode }}</td>
                     <td>{{ ex.entityName }}</td>
@@ -227,7 +261,27 @@ export class WorkflowDesignerComponent implements OnInit {
   entities = signal<MetaEntityBundle[]>([]);
   workflows = signal<any[]>([]);
   executions = signal<any[]>([]);
+  condSort = signal<TableSortState | null>(null);
+  actionSort = signal<TableSortState | null>(null);
+  execSort = signal<TableSortState | null>(null);
+  sortedExecutions = computed(() => sortRows(this.executions(), this.execSort()));
   verRefresh = signal(0);
+
+  ind(state: TableSortState | null, col: string): string { return sortIndicator(state, col); }
+  sortConditions(col: string): void {
+    const next = toggleSort(this.condSort(), col);
+    this.condSort.set(next);
+    this.conditions = sortRows(this.conditions, next);
+  }
+  sortActions(col: string): void {
+    const next = toggleSort(this.actionSort(), col);
+    this.actionSort.set(next);
+    this.actions = sortRows(this.actions, next, {
+      param: (a: any) => a.field ?? a.subject ?? a.message ?? '',
+      val: (a: any) => a.value ?? a.daysOffset ?? ''
+    });
+  }
+  sortExecs(col: string): void { this.execSort.set(toggleSort(this.execSort(), col)); }
   error = signal('');
   message = signal('');
 

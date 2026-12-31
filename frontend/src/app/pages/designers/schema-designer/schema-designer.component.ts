@@ -1,10 +1,11 @@
-import { Component, ElementRef, OnInit, ViewChild, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../core/api.service';
 import { AuthService } from '../../../core/auth.service';
 import { MetaEntityBundle } from '../../../core/models';
 import { VersionHistoryComponent } from '../../../shared/version-history.component';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../../shared/table-sort';
 
 @Component({
   selector: 'app-schema-designer',
@@ -138,10 +139,30 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
-                    <tr><th>Pole</th><th>Typ</th><th>Popisek</th><th>Null</th><th>Index</th><th>Seznam</th><th class="text-right">Akce</th></tr>
+                    <tr>
+                      <th class="sortable" [class.sorted]="fieldSort()?.column === 'fieldName'" (click)="sortFields('fieldName')">
+                        Pole<span class="sort-indicator">{{ ind(fieldSort(), 'fieldName') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="fieldSort()?.column === 'dataType'" (click)="sortFields('dataType')">
+                        Typ<span class="sort-indicator">{{ ind(fieldSort(), 'dataType') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="fieldSort()?.column === 'displayName'" (click)="sortFields('displayName')">
+                        Popisek<span class="sort-indicator">{{ ind(fieldSort(), 'displayName') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="fieldSort()?.column === 'nullable'" (click)="sortFields('nullable')">
+                        Null<span class="sort-indicator">{{ ind(fieldSort(), 'nullable') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="fieldSort()?.column === 'indexed'" (click)="sortFields('indexed')">
+                        Index<span class="sort-indicator">{{ ind(fieldSort(), 'indexed') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="fieldSort()?.column === 'listVisible'" (click)="sortFields('listVisible')">
+                        Seznam<span class="sort-indicator">{{ ind(fieldSort(), 'listVisible') }}</span>
+                      </th>
+                      <th class="text-right">Akce</th>
+                    </tr>
                   </thead>
                   <tbody>
-                    @for (f of ent.fields; track f.id) {
+                    @for (f of sortedFields(); track f.id) {
                       <tr [class.editing-row]="editingFieldName() === f.fieldName">
                         <td class="mono">{{ f.fieldName }}</td>
                         <td><span class="badge badge-blue">{{ f.dataType }}</span></td>
@@ -223,18 +244,32 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Název vazby</th>
-                      <th>Typ</th>
-                      <th>Zdroj</th>
-                      <th>Cíl</th>
-                      <th>Mapování (FK / Join tabulka)</th>
-                      <th>Popisek</th>
-                      <th>On Delete</th>
+                      <th class="sortable" [class.sorted]="relSort()?.column === 'name'" (click)="sortRels('name')">
+                        Název vazby<span class="sort-indicator">{{ ind(relSort(), 'name') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="relSort()?.column === 'relationType'" (click)="sortRels('relationType')">
+                        Typ<span class="sort-indicator">{{ ind(relSort(), 'relationType') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="relSort()?.column === 'sourceEntityName'" (click)="sortRels('sourceEntityName')">
+                        Zdroj<span class="sort-indicator">{{ ind(relSort(), 'sourceEntityName') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="relSort()?.column === 'targetEntityName'" (click)="sortRels('targetEntityName')">
+                        Cíl<span class="sort-indicator">{{ ind(relSort(), 'targetEntityName') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="relSort()?.column === 'mapping'" (click)="sortRels('mapping')">
+                        Mapování (FK / Join tabulka)<span class="sort-indicator">{{ ind(relSort(), 'mapping') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="relSort()?.column === 'displayLabel'" (click)="sortRels('displayLabel')">
+                        Popisek<span class="sort-indicator">{{ ind(relSort(), 'displayLabel') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="relSort()?.column === 'onDelete'" (click)="sortRels('onDelete')">
+                        On Delete<span class="sort-indicator">{{ ind(relSort(), 'onDelete') }}</span>
+                      </th>
                       <th class="text-right">Akce</th>
                     </tr>
                   </thead>
                   <tbody>
-                    @for (r of ent.relations; track r.id) {
+                    @for (r of sortedRels(); track r.id) {
                       <tr>
                         <td class="mono">{{ r.name }}</td>
                         <td>
@@ -367,9 +402,25 @@ import { VersionHistoryComponent } from '../../../shared/version-history.compone
             @if (tab() === 'validations') {
               <div class="table-wrap">
                 <table class="data-table">
-                  <thead><tr><th>Pole</th><th>Pravidlo</th><th>Hodnota</th><th>Chybová hláška</th><th class="text-right">Akce</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th class="sortable" [class.sorted]="valSort()?.column === 'fieldName'" (click)="sortVals('fieldName')">
+                        Pole<span class="sort-indicator">{{ ind(valSort(), 'fieldName') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="valSort()?.column === 'ruleType'" (click)="sortVals('ruleType')">
+                        Pravidlo<span class="sort-indicator">{{ ind(valSort(), 'ruleType') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="valSort()?.column === 'ruleValue'" (click)="sortVals('ruleValue')">
+                        Hodnota<span class="sort-indicator">{{ ind(valSort(), 'ruleValue') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="valSort()?.column === 'errorMessage'" (click)="sortVals('errorMessage')">
+                        Chybová hláška<span class="sort-indicator">{{ ind(valSort(), 'errorMessage') }}</span>
+                      </th>
+                      <th class="text-right">Akce</th>
+                    </tr>
+                  </thead>
                   <tbody>
-                    @for (v of ent.validations; track v.id) {
+                    @for (v of sortedVals(); track v.id) {
                       <tr>
                         <td class="mono">{{ v.fieldName }}</td>
                         <td><span class="badge badge-amber">{{ v.ruleType }}</span></td>
@@ -462,6 +513,19 @@ export class SchemaDesignerComponent implements OnInit {
   entities = signal<MetaEntityBundle[]>([]);
   selected = signal<MetaEntityBundle | null>(null);
   tab = signal<'fields' | 'relations' | 'validations' | 'versions'>('fields');
+  fieldSort = signal<TableSortState | null>(null);
+  relSort = signal<TableSortState | null>(null);
+  valSort = signal<TableSortState | null>(null);
+  sortedFields = computed(() => sortRows(this.selected()?.fields || [], this.fieldSort()));
+  sortedRels = computed(() => sortRows(this.selected()?.relations || [], this.relSort(), {
+    mapping: (r: any) => r.joinTable || r.sourceColumn || r.targetColumn || ''
+  }));
+  sortedVals = computed(() => sortRows(this.selected()?.validations || [], this.valSort()));
+
+  ind(state: TableSortState | null, col: string): string { return sortIndicator(state, col); }
+  sortFields(col: string): void { this.fieldSort.set(toggleSort(this.fieldSort(), col)); }
+  sortRels(col: string): void { this.relSort.set(toggleSort(this.relSort(), col)); }
+  sortVals(col: string): void { this.valSort.set(toggleSort(this.valSort(), col)); }
   showNewEntity = signal(false);
   showRenameEntity = signal(false);
   showDeleteConfirm = signal(false);

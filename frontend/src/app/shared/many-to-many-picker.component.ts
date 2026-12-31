@@ -1,9 +1,10 @@
-import { Component, Input, OnChanges, SimpleChanges, signal } from '@angular/core';
+import { Component, Input, OnChanges, SimpleChanges, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { ApiService } from '../core/api.service';
 import { MetaRelation } from '../core/models';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from './table-sort';
 
 @Component({
   selector: 'app-many-to-many-picker',
@@ -63,12 +64,14 @@ import { MetaRelation } from '../core/models';
               <thead>
                 <tr>
                   <th style="width: 40px;"></th>
-                  <th>Záznam</th>
+                  <th class="sortable" [class.sorted]="sortState()?.column === 'label'" (click)="sortBy('label')">
+                    Záznam<span class="sort-indicator">{{ ind('label') }}</span>
+                  </th>
                   <th style="width: 90px;">Detail</th>
                 </tr>
               </thead>
               <tbody>
-                @for (row of candidates(); track row.id) {
+                @for (row of sortedCandidates(); track row.id) {
                   <tr [class.selected-row]="assignedIds().has(row.id)">
                     <td>
                       <input type="checkbox"
@@ -148,7 +151,12 @@ export class ManyToManyPickerComponent implements OnChanges {
   @Input() canEdit = false;
 
   candidates = signal<Array<{ id: string; label: string }>>([]);
+  sortState = signal<TableSortState | null>(null);
+  sortedCandidates = computed(() => sortRows(this.candidates(), this.sortState()));
   assignedItems = signal<Array<{ id: string; label: string }>>([]);
+
+  ind(col: string): string { return sortIndicator(this.sortState(), col); }
+  sortBy(col: string): void { this.sortState.set(toggleSort(this.sortState(), col)); }
   assignedIds = signal<Set<string>>(new Set());
   page = signal(0);
   total = signal(0);

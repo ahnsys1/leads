@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../core/api.service';
 import { AuthService } from '../../../core/auth.service';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../../shared/table-sort';
 
 @Component({
   selector: 'app-users-admin',
@@ -128,12 +129,24 @@ import { AuthService } from '../../../core/auth.service';
         <table class="data-table">
           <thead>
             <tr>
-              <th>Uživatelské jméno</th>
-              <th>Celé jméno</th>
-              <th>E-mail</th>
-              <th>Role</th>
-              <th>Stav</th>
-              <th>Vytvořeno</th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'username'" (click)="sortBy('username')">
+                Uživatelské jméno<span class="sort-indicator">{{ ind('username') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'fullName'" (click)="sortBy('fullName')">
+                Celé jméno<span class="sort-indicator">{{ ind('fullName') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'email'" (click)="sortBy('email')">
+                E-mail<span class="sort-indicator">{{ ind('email') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'roles'" (click)="sortBy('roles')">
+                Role<span class="sort-indicator">{{ ind('roles') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'active'" (click)="sortBy('active')">
+                Stav<span class="sort-indicator">{{ ind('active') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'createdAt'" (click)="sortBy('createdAt')">
+                Vytvořeno<span class="sort-indicator">{{ ind('createdAt') }}</span>
+              </th>
               <th class="text-right">Akce</th>
             </tr>
           </thead>
@@ -250,12 +263,19 @@ export class UsersAdminComponent implements OnInit {
 
   readonly activeCount = computed(() => this.users().filter(u => u.active).length);
   readonly inactiveCount = computed(() => this.users().filter(u => !u.active).length);
+  sortState = signal<TableSortState | null>(null);
   readonly filteredUsers = computed(() => {
     const f = this.statusFilter();
-    if (f === 'ACTIVE') return this.users().filter(u => u.active);
-    if (f === 'INACTIVE') return this.users().filter(u => !u.active);
-    return this.users();
+    const list = f === 'ACTIVE'
+      ? this.users().filter(u => u.active)
+      : f === 'INACTIVE'
+        ? this.users().filter(u => !u.active)
+        : this.users();
+    return sortRows(list, this.sortState());
   });
+
+  ind(col: string): string { return sortIndicator(this.sortState(), col); }
+  sortBy(col: string): void { this.sortState.set(toggleSort(this.sortState(), col)); }
 
   constructor(private api: ApiService, public auth: AuthService) {}
 

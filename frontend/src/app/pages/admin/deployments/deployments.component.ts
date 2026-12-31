@@ -1,7 +1,8 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../core/api.service';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../../shared/table-sort';
 
 @Component({
   selector: 'app-deployments',
@@ -35,9 +36,27 @@ import { ApiService } from '../../../core/api.service';
         <h3 class="mb-2">Poslední nasazení</h3>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>Kód</th><th>Typ</th><th>Stav</th><th>Popis</th><th>Čas</th></tr></thead>
+            <thead>
+              <tr>
+                <th class="sortable" [class.sorted]="sortState()?.column === 'deploymentCode'" (click)="sortBy('deploymentCode')">
+                  Kód<span class="sort-indicator">{{ ind('deploymentCode') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="sortState()?.column === 'deploymentType'" (click)="sortBy('deploymentType')">
+                  Typ<span class="sort-indicator">{{ ind('deploymentType') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="sortState()?.column === 'status'" (click)="sortBy('status')">
+                  Stav<span class="sort-indicator">{{ ind('status') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="sortState()?.column === 'summary'" (click)="sortBy('summary')">
+                  Popis<span class="sort-indicator">{{ ind('summary') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="sortState()?.column === 'executedAt'" (click)="sortBy('executedAt')">
+                  Čas<span class="sort-indicator">{{ ind('executedAt') }}</span>
+                </th>
+              </tr>
+            </thead>
             <tbody>
-              @for (d of deployments(); track d.id) {
+              @for (d of sortedDeployments(); track d.id) {
                 <tr>
                   <td class="mono">{{ d.deploymentCode }}</td>
                   <td><span class="badge badge-blue">{{ d.deploymentType }}</span></td>
@@ -57,7 +76,12 @@ import { ApiService } from '../../../core/api.service';
 })
 export class DeploymentsComponent implements OnInit {
   deployments = signal<any[]>([]);
+  sortState = signal<TableSortState | null>(null);
+  sortedDeployments = computed(() => sortRows(this.deployments(), this.sortState()));
   bundleJson = '';
+
+  ind(col: string): string { return sortIndicator(this.sortState(), col); }
+  sortBy(col: string): void { this.sortState.set(toggleSort(this.sortState(), col)); }
   error = signal('');
   message = signal('');
 

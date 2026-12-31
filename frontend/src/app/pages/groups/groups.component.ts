@@ -1,9 +1,10 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../shared/table-sort';
 
 @Component({
   selector: 'app-groups',
@@ -82,14 +83,20 @@ import { AuthService } from '../../core/auth.service';
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Jméno</th>
-                    <th>Uživatelské jméno</th>
-                    <th>E-mail</th>
+                    <th class="sortable" [class.sorted]="memberSort()?.column === 'fullName'" (click)="sortMembers('fullName')">
+                      Jméno<span class="sort-indicator">{{ ind(memberSort(), 'fullName') }}</span>
+                    </th>
+                    <th class="sortable" [class.sorted]="memberSort()?.column === 'username'" (click)="sortMembers('username')">
+                      Uživatelské jméno<span class="sort-indicator">{{ ind(memberSort(), 'username') }}</span>
+                    </th>
+                    <th class="sortable" [class.sorted]="memberSort()?.column === 'email'" (click)="sortMembers('email')">
+                      E-mail<span class="sort-indicator">{{ ind(memberSort(), 'email') }}</span>
+                    </th>
                     <th style="width: 110px;">Akce</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (m of group.members || []; track m.id) {
+                  @for (m of sortedMembers(); track m.id) {
                     <tr>
                       <td><strong>{{ m.fullName }}</strong></td>
                       <td class="mono muted">{{ m.username }}</td>
@@ -142,14 +149,22 @@ import { AuthService } from '../../core/auth.service';
                 <thead>
                   <tr>
                     <th style="width: 44px;"></th>
-                    <th>Uživatel</th>
-                    <th>Uživatelské jméno</th>
-                    <th>E-mail</th>
-                    <th style="width: 110px;">Stav</th>
+                    <th class="sortable" [class.sorted]="userSort()?.column === 'fullName'" (click)="sortUsers('fullName')">
+                      Uživatel<span class="sort-indicator">{{ ind(userSort(), 'fullName') }}</span>
+                    </th>
+                    <th class="sortable" [class.sorted]="userSort()?.column === 'username'" (click)="sortUsers('username')">
+                      Uživatelské jméno<span class="sort-indicator">{{ ind(userSort(), 'username') }}</span>
+                    </th>
+                    <th class="sortable" [class.sorted]="userSort()?.column === 'email'" (click)="sortUsers('email')">
+                      E-mail<span class="sort-indicator">{{ ind(userSort(), 'email') }}</span>
+                    </th>
+                    <th class="sortable" style="width: 120px;" [class.sorted]="userSort()?.column === 'assigned'" (click)="sortUsers('assigned')">
+                      Stav<span class="sort-indicator">{{ ind(userSort(), 'assigned') }}</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (u of users(); track u.id) {
+                  @for (u of sortedUsers(); track u.id) {
                     <tr [class.member-row]="memberIds().has(u.id)">
                       <td>
                         <input type="checkbox"
@@ -228,12 +243,14 @@ import { AuthService } from '../../core/auth.service';
                 <thead>
                   <tr>
                     <th style="width: 44px;"></th>
-                    <th>Lead</th>
+                    <th class="sortable" [class.sorted]="leadSort()?.column === 'label'" (click)="sortLeads('label')">
+                      Lead<span class="sort-indicator">{{ ind(leadSort(), 'label') }}</span>
+                    </th>
                     <th>Detail</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (l of allLeads(); track l.value) {
+                  @for (l of sortedLeads(); track l.value) {
                     <tr>
                       <td>
                         <input type="checkbox"
@@ -305,6 +322,26 @@ export class GroupsComponent implements OnInit {
   busyUserIds = signal<Set<string>>(new Set());
   error = signal('');
   message = signal('');
+
+  memberSort = signal<TableSortState | null>(null);
+  userSort = signal<TableSortState | null>(null);
+  leadSort = signal<TableSortState | null>(null);
+
+  sortedMembers = computed(() => sortRows<any>(this.selectedGroup()?.members || [], this.memberSort()));
+  sortedUsers = computed(() => {
+    const ids = this.memberIds();
+    return sortRows(this.users(), this.userSort(), {
+      assigned: (u: any) => ids.has(u.id)
+    });
+  });
+  sortedLeads = computed(() => sortRows(this.allLeads(), this.leadSort()));
+
+  ind(state: TableSortState | null, col: string): string {
+    return sortIndicator(state, col);
+  }
+  sortMembers(col: string): void { this.memberSort.set(toggleSort(this.memberSort(), col)); }
+  sortUsers(col: string): void { this.userSort.set(toggleSort(this.userSort(), col)); }
+  sortLeads(col: string): void { this.leadSort.set(toggleSort(this.leadSort(), col)); }
 
   newGroup = { name: '', description: '' };
   editGroup = { name: '', description: '' };

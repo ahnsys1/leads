@@ -6,6 +6,7 @@ import { ApiService } from '../../../core/api.service';
 import { MetaEntityBundle } from '../../../core/models';
 import { VersionHistoryComponent } from '../../../shared/version-history.component';
 import { TranslatePipe } from '../../../shared/translate.pipe';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../../shared/table-sort';
 
 @Component({
   selector: 'app-screen-designer',
@@ -77,11 +78,21 @@ import { TranslatePipe } from '../../../shared/translate.pipe';
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th class="text-center" style="width:90px">Viditelný</th>
-                      <th>ID widgetu</th>
-                      <th style="width:110px">Typ</th>
-                      <th style="width:110px">Pořadí</th>
-                      <th>i18n klíč</th>
+                      <th class="text-center sortable" style="width:105px" [class.sorted]="widgetSort()?.column === 'visible'" (click)="sortWidgets('visible')">
+                        Viditelný<span class="sort-indicator">{{ ind(widgetSort(), 'visible') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="widgetSort()?.column === 'id'" (click)="sortWidgets('id')">
+                        ID widgetu<span class="sort-indicator">{{ ind(widgetSort(), 'id') }}</span>
+                      </th>
+                      <th class="sortable" style="width:110px" [class.sorted]="widgetSort()?.column === 'type'" (click)="sortWidgets('type')">
+                        Typ<span class="sort-indicator">{{ ind(widgetSort(), 'type') }}</span>
+                      </th>
+                      <th class="sortable" style="width:110px" [class.sorted]="widgetSort()?.column === 'order'" (click)="sortWidgets('order')">
+                        Pořadí<span class="sort-indicator">{{ ind(widgetSort(), 'order') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="widgetSort()?.column === 'titleKey'" (click)="sortWidgets('titleKey')">
+                        i18n klíč<span class="sort-indicator">{{ ind(widgetSort(), 'titleKey') }}</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -111,10 +122,18 @@ import { TranslatePipe } from '../../../shared/translate.pipe';
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th class="text-center" style="width:90px">Viditelné</th>
-                      <th>Route</th>
-                      <th>i18n klíč</th>
-                      <th style="width:140px">Varianta</th>
+                      <th class="text-center sortable" style="width:105px" [class.sorted]="actionSort()?.column === 'visible'" (click)="sortScreenActions('visible')">
+                        Viditelné<span class="sort-indicator">{{ ind(actionSort(), 'visible') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="actionSort()?.column === 'route'" (click)="sortScreenActions('route')">
+                        Route<span class="sort-indicator">{{ ind(actionSort(), 'route') }}</span>
+                      </th>
+                      <th class="sortable" [class.sorted]="actionSort()?.column === 'labelKey'" (click)="sortScreenActions('labelKey')">
+                        i18n klíč<span class="sort-indicator">{{ ind(actionSort(), 'labelKey') }}</span>
+                      </th>
+                      <th class="sortable" style="width:140px" [class.sorted]="actionSort()?.column === 'variant'" (click)="sortScreenActions('variant')">
+                        Varianta<span class="sort-indicator">{{ ind(actionSort(), 'variant') }}</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -263,7 +282,21 @@ import { TranslatePipe } from '../../../shared/translate.pipe';
 export class ScreenDesignerComponent implements OnInit {
   screens = signal<any[]>([]);
   entityFields = signal<any[]>([]);
+  widgetSort = signal<TableSortState | null>(null);
+  actionSort = signal<TableSortState | null>(null);
   verRefresh = signal(0);
+
+  ind(state: TableSortState | null, col: string): string { return sortIndicator(state, col); }
+  sortWidgets(col: string): void {
+    const next = toggleSort(this.widgetSort(), col);
+    this.widgetSort.set(next);
+    this.config.widgets = sortRows(this.config.widgets || [], next);
+  }
+  sortScreenActions(col: string): void {
+    const next = toggleSort(this.actionSort(), col);
+    this.actionSort.set(next);
+    this.config.actions = sortRows(this.config.actions || [], next);
+  }
   error = signal('');
   message = signal('');
 

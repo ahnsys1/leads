@@ -1,9 +1,10 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../core/api.service';
 import { I18nService } from '../../../core/i18n.service';
 import { TranslatePipe } from '../../../shared/translate.pipe';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../../shared/table-sort';
 
 @Component({
   selector: 'app-i18n-admin',
@@ -72,10 +73,24 @@ import { TranslatePipe } from '../../../shared/translate.pipe';
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>Jazyk</th><th>Kategorie</th><th>Klíč</th><th>Hodnota</th><th class="text-right">Akce</th></tr>
+              <tr>
+                <th class="sortable" [class.sorted]="transSort()?.column === 'languageCode'" (click)="sortTrans('languageCode')">
+                  Jazyk<span class="sort-indicator">{{ ind(transSort(), 'languageCode') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="transSort()?.column === 'category'" (click)="sortTrans('category')">
+                  Kategorie<span class="sort-indicator">{{ ind(transSort(), 'category') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="transSort()?.column === 'translationKey'" (click)="sortTrans('translationKey')">
+                  Klíč<span class="sort-indicator">{{ ind(transSort(), 'translationKey') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="transSort()?.column === 'translationValue'" (click)="sortTrans('translationValue')">
+                  Hodnota<span class="sort-indicator">{{ ind(transSort(), 'translationValue') }}</span>
+                </th>
+                <th class="text-right">Akce</th>
+              </tr>
             </thead>
             <tbody>
-              @for (row of rows(); track row.id) {
+              @for (row of sortedRows(); track row.id) {
                 <tr>
                   <td><span class="badge badge-blue">{{ row.languageCode }}</span></td>
                   <td><span class="badge">{{ row.category }}</span></td>
@@ -115,9 +130,27 @@ import { TranslatePipe } from '../../../shared/translate.pipe';
 
       <div class="card">
         <table class="data-table">
-          <thead><tr><th>Kód</th><th>Název</th><th>Natívní název</th><th>Výchozí</th><th>Aktivní</th></tr></thead>
+          <thead>
+            <tr>
+              <th class="sortable" [class.sorted]="langSort()?.column === 'code'" (click)="sortLangs('code')">
+                Kód<span class="sort-indicator">{{ ind(langSort(), 'code') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="langSort()?.column === 'name'" (click)="sortLangs('name')">
+                Název<span class="sort-indicator">{{ ind(langSort(), 'name') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="langSort()?.column === 'nativeName'" (click)="sortLangs('nativeName')">
+                Natívní název<span class="sort-indicator">{{ ind(langSort(), 'nativeName') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="langSort()?.column === 'isDefault'" (click)="sortLangs('isDefault')">
+                Výchozí<span class="sort-indicator">{{ ind(langSort(), 'isDefault') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="langSort()?.column === 'active'" (click)="sortLangs('active')">
+                Aktivní<span class="sort-indicator">{{ ind(langSort(), 'active') }}</span>
+              </th>
+            </tr>
+          </thead>
           <tbody>
-            @for (l of languages(); track l.code) {
+            @for (l of sortedLanguages(); track l.code) {
               <tr>
                 <td class="mono"><strong>{{ l.code }}</strong></td>
                 <td>{{ l.name }}</td>
@@ -141,7 +174,15 @@ export class I18nAdminComponent implements OnInit {
   tab = signal<'translations' | 'languages'>('translations');
   languages = signal<any[]>([]);
   rows = signal<any[]>([]);
+  transSort = signal<TableSortState | null>(null);
+  langSort = signal<TableSortState | null>(null);
+  sortedRows = computed(() => sortRows(this.rows(), this.transSort()));
+  sortedLanguages = computed(() => sortRows(this.languages(), this.langSort()));
   filterLang = 'cs';
+
+  ind(state: TableSortState | null, col: string): string { return sortIndicator(state, col); }
+  sortTrans(col: string): void { this.transSort.set(toggleSort(this.transSort(), col)); }
+  sortLangs(col: string): void { this.langSort.set(toggleSort(this.langSort(), col)); }
   search = '';
   error = signal('');
   message = signal('');

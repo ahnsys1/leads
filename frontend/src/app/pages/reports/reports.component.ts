@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { TranslatePipe } from '../../shared/translate.pipe';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../shared/table-sort';
 
 @Component({
   selector: 'app-reports',
@@ -91,15 +92,21 @@ import { TranslatePipe } from '../../shared/translate.pipe';
                   <table class="data-table">
                     <thead>
                       <tr>
-                        <th>Skupina</th>
-                        <th class="text-right">Hodnota</th>
+                        <th class="sortable" [class.sorted]="reportSort(r.reportCode)?.column === 'label'" (click)="sortReport(r.reportCode, 'label')">
+                          Skupina<span class="sort-indicator">{{ ind(r.reportCode, 'label') }}</span>
+                        </th>
+                        <th class="text-right sortable" [class.sorted]="reportSort(r.reportCode)?.column === 'value'" (click)="sortReport(r.reportCode, 'value')">
+                          Hodnota<span class="sort-indicator">{{ ind(r.reportCode, 'value') }}</span>
+                        </th>
                         @if (showShare(r)) {
-                          <th class="text-right">Podíl</th>
+                          <th class="text-right sortable" [class.sorted]="reportSort(r.reportCode)?.column === 'share'" (click)="sortReport(r.reportCode, 'share')">
+                            Podíl<span class="sort-indicator">{{ ind(r.reportCode, 'share') }}</span>
+                          </th>
                         }
                       </tr>
                     </thead>
                     <tbody>
-                      @for (row of r.series; track row.label) {
+                      @for (row of sortedSeries(r); track row.label) {
                         <tr>
                           <td><strong>{{ row.label }}</strong></td>
                           <td class="text-right mono">{{ row.value | number:'1.0-2' }}</td>
@@ -194,6 +201,27 @@ export class ReportsComponent implements OnInit {
   results = signal<any[]>([]);
   screen = signal<any>(null);
   error = signal('');
+  reportSorts = signal<Record<string, TableSortState>>({});
+
+  reportSort(code: string): TableSortState | null {
+    return this.reportSorts()[code] ?? null;
+  }
+
+  ind(code: string, col: string): string {
+    return sortIndicator(this.reportSort(code), col);
+  }
+
+  sortReport(code: string, col: string): void {
+    const next = { ...this.reportSorts() };
+    next[code] = toggleSort(next[code] ?? null, col);
+    this.reportSorts.set(next);
+  }
+
+  sortedSeries(report: any): any[] {
+    return sortRows(report?.series || [], this.reportSort(report.reportCode), {
+      share: (row: any) => this.sharePct(report, row.value)
+    });
+  }
 
   constructor(private api: ApiService, public auth: AuthService) {}
 

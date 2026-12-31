@@ -1,9 +1,10 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { TranslatePipe } from '../../shared/translate.pipe';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../shared/table-sort';
 
 @Component({
   selector: 'app-dashboard',
@@ -91,14 +92,22 @@ import { TranslatePipe } from '../../shared/translate.pipe';
                   <table class="data-table">
                     <thead>
                       <tr>
-                        <th>{{ 'dashboard.audit_user' | t:'Uživatel' }}</th>
-                        <th>{{ 'dashboard.audit_action' | t:'Akce' }}</th>
-                        <th>{{ 'dashboard.audit_entity' | t:'Entita' }}</th>
-                        <th>{{ 'dashboard.audit_time' | t:'Čas' }}</th>
+                        <th class="sortable" [class.sorted]="auditSort()?.column === 'username'" (click)="sortAudit('username')">
+                          {{ 'dashboard.audit_user' | t:'Uživatel' }}<span class="sort-indicator">{{ ind('username') }}</span>
+                        </th>
+                        <th class="sortable" [class.sorted]="auditSort()?.column === 'action'" (click)="sortAudit('action')">
+                          {{ 'dashboard.audit_action' | t:'Akce' }}<span class="sort-indicator">{{ ind('action') }}</span>
+                        </th>
+                        <th class="sortable" [class.sorted]="auditSort()?.column === 'entityName'" (click)="sortAudit('entityName')">
+                          {{ 'dashboard.audit_entity' | t:'Entita' }}<span class="sort-indicator">{{ ind('entityName') }}</span>
+                        </th>
+                        <th class="sortable" [class.sorted]="auditSort()?.column === 'createdAt'" (click)="sortAudit('createdAt')">
+                          {{ 'dashboard.audit_time' | t:'Čas' }}<span class="sort-indicator">{{ ind('createdAt') }}</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
-                      @for (a of data()!.recentAudit; track $index) {
+                      @for (a of sortedAudit(); track $index) {
                         <tr>
                           <td><strong>{{ a.username }}</strong></td>
                           <td><span class="badge badge-blue">{{ a.action }}</span></td>
@@ -137,7 +146,12 @@ export class DashboardComponent implements OnInit {
   data = signal<any>(null);
   screen = signal<any>(null);
   error = signal('');
+  auditSort = signal<TableSortState | null>(null);
+  sortedAudit = computed(() => sortRows<any>(this.data()?.recentAudit || [], this.auditSort()));
   private maxValue = 1;
+
+  ind(col: string): string { return sortIndicator(this.auditSort(), col); }
+  sortAudit(col: string): void { this.auditSort.set(toggleSort(this.auditSort(), col)); }
 
   constructor(private api: ApiService, public auth: AuthService) {}
 

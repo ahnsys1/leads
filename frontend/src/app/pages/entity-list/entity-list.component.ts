@@ -6,6 +6,7 @@ import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { MetaEntityBundle, MetaField } from '../../core/models';
 import { TranslatePipe } from '../../shared/translate.pipe';
+import { TableSortState, sortIndicator, toggleSort } from '../../shared/table-sort';
 
 @Component({
   selector: 'app-entity-list',
@@ -64,7 +65,11 @@ import { TranslatePipe } from '../../shared/translate.pipe';
           <thead>
             <tr>
               @for (col of visibleFields(); track col.fieldName) {
-                <th>{{ col.displayName }}</th>
+                <th class="sortable"
+                    [class.sorted]="sortState()?.column === col.fieldName"
+                    (click)="sortBy(col.fieldName)">
+                  {{ col.displayName }}<span class="sort-indicator">{{ indicator(col.fieldName) }}</span>
+                </th>
               }
               <th class="text-right">{{ 'common.actions' | t:'Akce' }}</th>
             </tr>
@@ -151,6 +156,7 @@ export class EntityListComponent implements OnInit {
   pageSize = 20;
   search = '';
   error = signal('');
+  sortState = signal<TableSortState | null>(null);
 
   constructor(private route: ActivatedRoute, private api: ApiService, public auth: AuthService) {}
 
@@ -199,6 +205,9 @@ export class EntityListComponent implements OnInit {
         this.searchFieldOptions.set([]);
       }
       this.pageSize = Number(scr?.config?.pageSize || 20);
+      this.sortState.set(scr?.config?.defaultSortBy
+        ? { column: scr.config.defaultSortBy, dir: scr.config.defaultSortDir === 'asc' ? 'asc' : 'desc' }
+        : null);
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Nepodařilo se načíst metadata entity.');
     }
@@ -214,17 +223,27 @@ export class EntityListComponent implements OnInit {
     }
   }
 
+  indicator(col: string): string {
+    return sortIndicator(this.sortState(), col);
+  }
+
+  async sortBy(col: string): Promise<void> {
+    this.sortState.set(toggleSort(this.sortState(), col, 'asc'));
+    await this.reload(0);
+  }
+
   async reload(pageNo: number): Promise<void> {
     this.page.set(pageNo);
     try {
       const selected = Array.from(this.selectedSearchFields());
+      const sort = this.sortState();
       const res = await this.api.listData(this.entityName(), {
         page: pageNo,
         size: this.pageSize,
         search: this.search,
         searchFields: selected.length > 0 ? selected : undefined,
-        sortBy: this.cfg().defaultSortBy,
-        sortDir: this.cfg().defaultSortDir || 'desc'
+        sortBy: sort?.column ?? this.cfg().defaultSortBy,
+        sortDir: sort?.dir ?? (this.cfg().defaultSortDir || 'desc')
       });
       this.rows.set(res.content);
       this.total.set(res.totalElements);

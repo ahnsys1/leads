@@ -1,8 +1,9 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../core/api.service';
 import { AuthService } from '../../../core/auth.service';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../../shared/table-sort';
 
 @Component({
   selector: 'app-rbac-admin',
@@ -66,17 +67,31 @@ import { AuthService } from '../../../core/auth.service';
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Modul</th>
-                    <th>Kategorie</th>
-                    <th class="text-center">LIST</th>
-                    <th class="text-center">READ</th>
-                    <th class="text-center">CREATE</th>
-                    <th class="text-center">UPDATE</th>
-                    <th class="text-center">DELETE</th>
+                    <th class="sortable" [class.sorted]="matrixSort()?.column === 'moduleName'" (click)="sortMatrix('moduleName')">
+                      Modul<span class="sort-indicator">{{ ind(matrixSort(), 'moduleName') }}</span>
+                    </th>
+                    <th class="sortable" [class.sorted]="matrixSort()?.column === 'category'" (click)="sortMatrix('category')">
+                      Kategorie<span class="sort-indicator">{{ ind(matrixSort(), 'category') }}</span>
+                    </th>
+                    <th class="text-center sortable" [class.sorted]="matrixSort()?.column === 'canList'" (click)="sortMatrix('canList')">
+                      LIST<span class="sort-indicator">{{ ind(matrixSort(), 'canList') }}</span>
+                    </th>
+                    <th class="text-center sortable" [class.sorted]="matrixSort()?.column === 'canRead'" (click)="sortMatrix('canRead')">
+                      READ<span class="sort-indicator">{{ ind(matrixSort(), 'canRead') }}</span>
+                    </th>
+                    <th class="text-center sortable" [class.sorted]="matrixSort()?.column === 'canCreate'" (click)="sortMatrix('canCreate')">
+                      CREATE<span class="sort-indicator">{{ ind(matrixSort(), 'canCreate') }}</span>
+                    </th>
+                    <th class="text-center sortable" [class.sorted]="matrixSort()?.column === 'canUpdate'" (click)="sortMatrix('canUpdate')">
+                      UPDATE<span class="sort-indicator">{{ ind(matrixSort(), 'canUpdate') }}</span>
+                    </th>
+                    <th class="text-center sortable" [class.sorted]="matrixSort()?.column === 'canDelete'" (click)="sortMatrix('canDelete')">
+                      DELETE<span class="sort-indicator">{{ ind(matrixSort(), 'canDelete') }}</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (p of matrix(); track p.moduleId) {
+                  @for (p of sortedMatrix(); track p.moduleId) {
                     <tr>
                       <td><strong>{{ p.moduleName }}</strong> <span class="mono muted">{{ p.moduleCode }}</span></td>
                       <td><span class="badge">{{ p.category }}</span></td>
@@ -111,9 +126,24 @@ import { AuthService } from '../../../core/auth.service';
         <h3 class="mb-2">Uživatelé a přiřazené role</h3>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>Uživatel</th><th>Jméno</th><th>E-mail</th><th>Přiřazené role</th></tr></thead>
+            <thead>
+              <tr>
+                <th class="sortable" [class.sorted]="userSort()?.column === 'username'" (click)="sortUsers('username')">
+                  Uživatel<span class="sort-indicator">{{ ind(userSort(), 'username') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="userSort()?.column === 'fullName'" (click)="sortUsers('fullName')">
+                  Jméno<span class="sort-indicator">{{ ind(userSort(), 'fullName') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="userSort()?.column === 'email'" (click)="sortUsers('email')">
+                  E-mail<span class="sort-indicator">{{ ind(userSort(), 'email') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="userSort()?.column === 'roles'" (click)="sortUsers('roles')">
+                  Přiřazené role<span class="sort-indicator">{{ ind(userSort(), 'roles') }}</span>
+                </th>
+              </tr>
+            </thead>
             <tbody>
-              @for (u of users(); track u.id) {
+              @for (u of sortedUsers(); track u.id) {
                 <tr>
                   <td class="mono"><strong>{{ u.username }}</strong></td>
                   <td>{{ u.fullName }}</td>
@@ -151,9 +181,28 @@ import { AuthService } from '../../../core/auth.service';
       <div class="card">
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>Kód</th><th>Název</th><th>Kategorie</th><th>Route</th><th>Entita</th><th class="text-right">Akce</th></tr></thead>
+            <thead>
+              <tr>
+                <th class="sortable" [class.sorted]="moduleSort()?.column === 'code'" (click)="sortModules('code')">
+                  Kód<span class="sort-indicator">{{ ind(moduleSort(), 'code') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="moduleSort()?.column === 'name'" (click)="sortModules('name')">
+                  Název<span class="sort-indicator">{{ ind(moduleSort(), 'name') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="moduleSort()?.column === 'category'" (click)="sortModules('category')">
+                  Kategorie<span class="sort-indicator">{{ ind(moduleSort(), 'category') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="moduleSort()?.column === 'route'" (click)="sortModules('route')">
+                  Route<span class="sort-indicator">{{ ind(moduleSort(), 'route') }}</span>
+                </th>
+                <th class="sortable" [class.sorted]="moduleSort()?.column === 'entityName'" (click)="sortModules('entityName')">
+                  Entita<span class="sort-indicator">{{ ind(moduleSort(), 'entityName') }}</span>
+                </th>
+                <th class="text-right">Akce</th>
+              </tr>
+            </thead>
             <tbody>
-              @for (m of modules(); track m.id) {
+              @for (m of sortedModules(); track m.id) {
                 <tr>
                   <td class="mono">{{ m.code }}</td>
                   <td><strong>{{ m.name }}</strong></td>
@@ -201,8 +250,19 @@ export class RbacAdminComponent implements OnInit {
   users = signal<any[]>([]);
   selectedRole = signal<any>(null);
   matrix = signal<any[]>([]);
+  matrixSort = signal<TableSortState | null>(null);
+  userSort = signal<TableSortState | null>(null);
+  moduleSort = signal<TableSortState | null>(null);
+  sortedMatrix = computed(() => sortRows(this.matrix(), this.matrixSort()));
+  sortedUsers = computed(() => sortRows(this.users(), this.userSort()));
+  sortedModules = computed(() => sortRows(this.modules(), this.moduleSort()));
   error = signal('');
   message = signal('');
+
+  ind(state: TableSortState | null, col: string): string { return sortIndicator(state, col); }
+  sortMatrix(col: string): void { this.matrixSort.set(toggleSort(this.matrixSort(), col)); }
+  sortUsers(col: string): void { this.userSort.set(toggleSort(this.userSort(), col)); }
+  sortModules(col: string): void { this.moduleSort.set(toggleSort(this.moduleSort(), col)); }
 
   newRole = { code: '', name: '', description: '' };
   newUser = { username: '', fullName: '', email: '', password: '' };

@@ -1,7 +1,8 @@
-import { Component, EventEmitter, Input, OnChanges, Output, signal } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, Output, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ApiService } from '../core/api.service';
 import { MetaVersion } from '../core/models';
+import { TableSortState, sortIndicator, sortRows, toggleSort } from './table-sort';
 
 @Component({
   selector: 'app-version-history',
@@ -28,16 +29,26 @@ import { MetaVersion } from '../core/models';
         <table class="data-table">
           <thead>
             <tr>
-              <th>Verze</th>
-              <th>Stav</th>
-              <th>Popis změny</th>
-              <th>Autor</th>
-              <th>Vytvořeno</th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'versionNumber'" (click)="sortBy('versionNumber')">
+                Verze<span class="sort-indicator">{{ ind('versionNumber') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'status'" (click)="sortBy('status')">
+                Stav<span class="sort-indicator">{{ ind('status') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'changeSummary'" (click)="sortBy('changeSummary')">
+                Popis změny<span class="sort-indicator">{{ ind('changeSummary') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'createdBy'" (click)="sortBy('createdBy')">
+                Autor<span class="sort-indicator">{{ ind('createdBy') }}</span>
+              </th>
+              <th class="sortable" [class.sorted]="sortState()?.column === 'createdAt'" (click)="sortBy('createdAt')">
+                Vytvořeno<span class="sort-indicator">{{ ind('createdAt') }}</span>
+              </th>
               <th class="text-right">Akce</th>
             </tr>
           </thead>
           <tbody>
-            @for (v of versions(); track v.id) {
+            @for (v of sortedVersions(); track v.id) {
               <tr>
                 <td><strong>v{{ v.versionNumber }}</strong></td>
                 <td>
@@ -91,9 +102,14 @@ export class VersionHistoryComponent implements OnChanges {
   @Output() applied = new EventEmitter<void>();
 
   versions = signal<MetaVersion[]>([]);
+  sortState = signal<TableSortState | null>(null);
+  sortedVersions = computed(() => sortRows(this.versions(), this.sortState()));
   preview = signal<MetaVersion | null>(null);
   error = signal('');
   message = signal('');
+
+  ind(col: string): string { return sortIndicator(this.sortState(), col); }
+  sortBy(col: string): void { this.sortState.set(toggleSort(this.sortState(), col)); }
 
   constructor(private api: ApiService) {}
 
