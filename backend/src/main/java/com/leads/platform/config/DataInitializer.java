@@ -1,8 +1,8 @@
 package com.leads.platform.config;
 
-import com.leads.platform.metadata.service.MetadataService;
-import com.leads.platform.metadata.service.SchemaDeployerService;
-import com.leads.platform.metadata.service.VersionService;
+import com.leads.platform.metadata.application.MetadataApplicationService;
+import com.leads.platform.metadata.application.VersionService;
+import com.leads.platform.metadata.domain.SchemaDeployer;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,14 +17,14 @@ import java.util.UUID;
 public class DataInitializer implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     private final PasswordEncoder passwordEncoder;
-    private final MetadataService meta;
-    private final SchemaDeployerService deployer;
+    private final MetadataApplicationService meta;
+    private final SchemaDeployer deployer;
     private final VersionService versions;
 
     public DataInitializer(JdbcTemplate jdbc,
                            PasswordEncoder passwordEncoder,
-                           MetadataService meta,
-                           SchemaDeployerService deployer,
+                           MetadataApplicationService meta,
+                           SchemaDeployer deployer,
                            VersionService versions) {
         this.jdbc = jdbc;
         this.passwordEncoder = passwordEncoder;

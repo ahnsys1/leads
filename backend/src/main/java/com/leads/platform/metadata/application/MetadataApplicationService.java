@@ -1,28 +1,29 @@
-package com.leads.platform.metadata.service;
+package com.leads.platform.metadata.application;
 
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
 import com.leads.platform.common.JsonHelper;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.leads.platform.metadata.domain.MetadataRepository;
+import com.leads.platform.metadata.domain.SchemaDeployer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
 @Service
-public class MetadataService {
-    private final JdbcTemplate jdbc;
+public class MetadataApplicationService {
+    private final MetadataRepository repo;
     private final JsonHelper json;
-    private final SchemaDeployerService deployer;
+    private final SchemaDeployer deployer;
     private final VersionService versions;
     private final AuditLogService audit;
 
-    public MetadataService(JdbcTemplate jdbc,
-                           JsonHelper json,
-                           SchemaDeployerService deployer,
-                           VersionService versions,
-                           AuditLogService audit) {
-        this.jdbc = jdbc;
+    public MetadataApplicationService(MetadataRepository repo,
+                                      JsonHelper json,
+                                      SchemaDeployer deployer,
+                                      VersionService versions,
+                                      AuditLogService audit) {
+        this.repo = repo;
         this.json = json;
         this.deployer = deployer;
         this.versions = versions;
@@ -33,87 +34,32 @@ public class MetadataService {
     // ENTITIES (TABLES)
     // ------------------------------------------------------------------------
     public List<Map<String, Object>> listEntities() {
-        List<Map<String, Object>> entities = jdbc.queryForList(
-                "SELECT id::text, entity_name AS \"entityName\", table_name AS \"tableName\", display_name AS \"displayName\", " +
-                        "       plural_name AS \"pluralName\", description, module_code AS \"moduleCode\", icon, " +
-                        "       display_field AS \"displayField\", status, deployed, system_entity AS \"systemEntity\", " +
-                        "       current_version AS \"currentVersion\", created_by AS \"createdBy\", " +
-                        "       created_at AS \"createdAt\", updated_at AS \"updatedAt\" " +
-                        "FROM meta_entities ORDER BY system_entity DESC, display_name"
-        );
+        List<Map<String, Object>> entities = repo.listEntities();
         for (Map<String, Object> e : entities) {
             String eid = String.valueOf(e.get("id"));
-            Integer fc = jdbc.queryForObject("SELECT COUNT(*) FROM meta_fields WHERE entity_id = ?::uuid", Integer.class, eid);
-            Integer rc = jdbc.queryForObject("SELECT COUNT(*) FROM meta_relations WHERE source_entity_id = ?::uuid OR target_entity_id = ?::uuid", Integer.class, eid, eid);
-            Integer vc = jdbc.queryForObject("SELECT COUNT(*) FROM meta_validation_rules WHERE entity_id = ?::uuid", Integer.class, eid);
-            e.put("fieldCount", fc != null ? fc : 0);
-            e.put("relationCount", rc != null ? rc : 0);
-            e.put("validationCount", vc != null ? vc : 0);
+            e.put("fieldCount", repo.countFields(eid));
+            e.put("relationCount", repo.countRelations(eid));
+            e.put("validationCount", repo.countValidations(eid));
         }
         return entities;
     }
 
     public Map<String, Object> getEntityBundle(String entityName) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id::text, entity_name AS \"entityName\", table_name AS \"tableName\", display_name AS \"displayName\", " +
-                        "       plural_name AS \"pluralName\", description, module_code AS \"moduleCode\", icon, " +
-                        "       display_field AS \"displayField\", status, deployed, system_entity AS \"systemEntity\", " +
-                        "       current_version AS \"currentVersion\", created_by AS \"createdBy\", " +
-                        "       created_at AS \"createdAt\", updated_at AS \"updatedAt\" " +
-                        "FROM meta_entities WHERE entity_name = ?",
-                entityName
-        );
-        if (rows.isEmpty()) throw ApiException.notFound("Entita '" + entityName + "' nebyla nalezena.");
-        Map<String, Object> entity = new LinkedHashMap<>(rows.get(0));
+        Map<String, Object> rawEntity = repo.findEntityByName(entityName)
+                .orElseThrow(() -> ApiException.notFound("Entita '" + entityName + "' nebyla nalezena."));
+        Map<String, Object> entity = new LinkedHashMap<>(rawEntity);
         String entityId = String.valueOf(entity.get("id"));
 
-        List<Map<String, Object>> fields = jdbc.queryForList(
-                "SELECT id::text, field_name AS \"fieldName\", column_name AS \"columnName\", display_name AS \"displayName\", " +
-                        "       data_type AS \"dataType\", length, nullable, unique_value AS \"uniqueValue\", " +
-                        "       default_value AS \"defaultValue\", enum_options::text AS \"enumOptionsJson\", indexed, " +
-                        "       list_visible AS \"listVisible\", form_visible AS \"formVisible\", read_only AS \"readOnly\", " +
-                        "       read_only_on_update AS \"readOnlyOnUpdate\", " +
-                        "       sort_order AS \"sortOrder\" " +
-                        "FROM meta_fields WHERE entity_id = ?::uuid ORDER BY sort_order, field_name",
-                entityId
-        );
+        List<Map<String, Object>> fields = repo.listFields(entityId);
         for (Map<String, Object> f : fields) {
             Object raw = f.remove("enumOptionsJson");
             f.put("enumOptions", raw != null ? json.toList(String.valueOf(raw)) : List.of());
         }
 
-        List<Map<String, Object>> relations = jdbc.queryForList(
-                "SELECT r.id::text, r.name, se.entity_name AS \"sourceEntityName\", se.table_name AS \"sourceTableName\", " +
-                        "       se.display_name AS \"sourceDisplayName\", se.plural_name AS \"sourcePluralName\", se.display_field AS \"sourceDisplayField\", " +
-                        "       te.entity_name AS \"targetEntityName\", te.table_name AS \"targetTableName\", " +
-                        "       te.display_name AS \"targetDisplayName\", te.plural_name AS \"targetPluralName\", " +
-                        "       r.relation_type AS \"relationType\", r.source_column AS \"sourceColumn\", " +
-                        "       r.target_column AS \"targetColumn\", r.join_table AS \"joinTable\", " +
-                        "       r.join_source_column AS \"joinSourceColumn\", r.join_target_column AS \"joinTargetColumn\", " +
-                        "       r.display_label AS \"displayLabel\", r.inverse_label AS \"inverseLabel\", " +
-                        "       r.target_display_field AS \"targetDisplayField\", r.on_delete_action AS \"onDeleteAction\" " +
-                        "FROM meta_relations r " +
-                        "JOIN meta_entities se ON se.id = r.source_entity_id " +
-                        "JOIN meta_entities te ON te.id = r.target_entity_id " +
-                        "WHERE r.source_entity_id = ?::uuid OR r.target_entity_id = ?::uuid " +
-                        "ORDER BY r.name",
-                entityId, entityId
-        );
+        List<Map<String, Object>> relations = repo.listRelationsByEntityId(entityId);
+        List<Map<String, Object>> validations = repo.listValidationRules(entityId);
 
-        List<Map<String, Object>> validations = jdbc.queryForList(
-                "SELECT id::text, field_name AS \"fieldName\", rule_type AS \"ruleType\", rule_value AS \"ruleValue\", " +
-                        "       error_message AS \"errorMessage\", active " +
-                        "FROM meta_validation_rules WHERE entity_id = ?::uuid ORDER BY field_name, rule_type",
-                entityId
-        );
-
-        List<Map<String, Object>> forms = jdbc.queryForList(
-                "SELECT id::text, form_code AS \"formCode\", entity_name AS \"entityName\", name, description, " +
-                        "       is_default AS \"isDefault\", layout_json::text AS \"layoutJson\", status, " +
-                        "       current_version AS \"currentVersion\" " +
-                        "FROM meta_forms WHERE entity_name = ? ORDER BY is_default DESC, name",
-                entityName
-        );
+        List<Map<String, Object>> forms = repo.listFormsByEntityName(entityName);
         for (Map<String, Object> form : forms) {
             form.put("layout", json.toMap(String.valueOf(form.remove("layoutJson"))));
         }
@@ -140,45 +86,23 @@ public class MetadataService {
                 ? deployer.sanitizeIdent(str(body, "displayField"), "displayField") : "name";
         String moduleCode = entityName;
 
-        UUID entityId = jdbc.queryForObject(
-                "INSERT INTO meta_entities (entity_name, table_name, display_name, plural_name, description, module_code, icon, display_field, status, deployed, system_entity, current_version, created_by) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', FALSE, FALSE, 1, ?) RETURNING id",
-                UUID.class, entityName, tableName, displayName, pluralName, description, moduleCode, icon, displayField,
-                AuditLogService.currentUsername()
+        UUID entityId = repo.insertEntity(
+                entityName, tableName, displayName, pluralName, description,
+                moduleCode, icon, displayField, AuditLogService.currentUsername()
         );
 
         // Ensure a default display field exists if caller didn't supply fields
         List<Map<String, Object>> fields = asMapList(body.get("fields"));
         if (fields.isEmpty()) {
-            jdbc.update(
-                    "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, list_visible, form_visible, sort_order) " +
-                            "VALUES (?, ?, ?, 'Název', 'STRING', 200, FALSE, FALSE, TRUE, TRUE, 10)",
-                    entityId, displayField, displayField
-            );
-            jdbc.update(
-                    "INSERT INTO meta_validation_rules (entity_id, field_name, rule_type, rule_value, error_message, active) " +
-                            "VALUES (?, ?, 'REQUIRED', NULL, 'Toto pole je povinné.', TRUE)",
-                    entityId, displayField
-            );
+            repo.insertDefaultDisplayField(entityId, displayField);
+            repo.insertValidationRule(entityId, displayField, "REQUIRED", null, "Toto pole je povinné.", true);
         } else {
             replaceFields(entityId.toString(), fields);
         }
 
         // Automatically create an RBAC module for the new entity and grant ADMIN full permissions
-        Boolean modExists = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM app_modules WHERE code = ?)", Boolean.class, moduleCode
-        );
-        if (!Boolean.TRUE.equals(modExists)) {
-            UUID modId = jdbc.queryForObject(
-                    "INSERT INTO app_modules (code, name, description, category, icon, route, entity_name, sort_order, active, system_module) " +
-                            "VALUES (?, ?, ?, 'CUSTOM', ?, ?, ?, 200, TRUE, FALSE) RETURNING id",
-                    UUID.class, moduleCode, pluralName, description, icon, "/data/" + entityName, entityName
-            );
-            jdbc.update(
-                    "INSERT INTO app_role_module_permissions (role_id, module_id, can_list, can_read, can_create, can_update, can_delete) " +
-                            "SELECT id, ?, TRUE, TRUE, TRUE, TRUE, TRUE FROM app_roles WHERE code = 'ADMIN' ON CONFLICT DO NOTHING",
-                    modId
-            );
+        if (!repo.moduleExists(moduleCode)) {
+            repo.createCustomModuleWithAdminPermissions(moduleCode, pluralName, description, icon, entityName);
         }
 
         // Snapshot v1
@@ -218,10 +142,7 @@ public class MetadataService {
         config.put("columns", listCols);
         config.put("search_fields", listCols);
 
-        jdbc.update(
-                "INSERT INTO meta_screens (screen_code, screen_type, entity_name, title, subtitle, config_json, status, current_version, created_by, updated_at) " +
-                        "VALUES (?, 'LIST', ?, ?, ?, ?::jsonb, 'PUBLISHED', 1, ?, NOW()) " +
-                        "ON CONFLICT (screen_code) DO NOTHING",
+        repo.insertDefaultListScreen(
                 "list_" + entityName, entityName, pluralName, description,
                 json.toJson(config), AuditLogService.currentUsername()
         );
@@ -252,55 +173,31 @@ public class MetadataService {
         }
 
         if (!newEntityName.equals(oldEntityName)) {
-            Boolean exists = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM meta_entities WHERE entity_name = ?)", Boolean.class, newEntityName
-            );
-            if (Boolean.TRUE.equals(exists)) {
+            if (repo.entityNameExists(newEntityName)) {
                 throw ApiException.conflict("Entita s kódem '" + newEntityName + "' již existuje.");
             }
         }
 
         if (!newTableName.equals(oldTableName)) {
-            Boolean metaExists = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM meta_entities WHERE table_name = ?)", Boolean.class, newTableName
-            );
-            if (Boolean.TRUE.equals(metaExists)) {
+            if (repo.tableNameExists(newTableName)) {
                 throw ApiException.conflict("Tabulka s názvem '" + newTableName + "' již existuje.");
             }
-            Boolean oldTableExists = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?)",
-                    Boolean.class, oldTableName
-            );
-            if (Boolean.TRUE.equals(oldTableExists)) {
-                jdbc.execute("ALTER TABLE " + oldTableName + " RENAME TO " + newTableName);
+            if (repo.physicalTableExists(oldTableName)) {
+                repo.renamePhysicalTable(oldTableName, newTableName);
             }
         }
 
-        jdbc.update(
-                "UPDATE meta_entities SET entity_name = ?, table_name = ?, display_name = ?, plural_name = ?, " +
-                        "description = ?, module_code = ?, updated_at = NOW() WHERE id = ?::uuid",
-                newEntityName, newTableName, displayName, pluralName, description,
-                systemEntity ? existing.get("moduleCode") : newEntityName, entityId
+        repo.updateEntity(
+                entityId, newEntityName, newTableName, displayName, pluralName, description,
+                systemEntity ? String.valueOf(existing.get("moduleCode")) : newEntityName
         );
 
         // Keep dependent metadata and RBAC module in sync when renaming a custom entity
         if (!newEntityName.equals(oldEntityName)) {
-            jdbc.update("UPDATE meta_forms SET entity_name = ? WHERE entity_name = ?", newEntityName, oldEntityName);
-            jdbc.update("UPDATE meta_workflows SET entity_name = ? WHERE entity_name = ?", newEntityName, oldEntityName);
-            jdbc.update("UPDATE meta_reports SET entity_name = ? WHERE entity_name = ?", newEntityName, oldEntityName);
-            jdbc.update("UPDATE meta_screens SET entity_name = ? WHERE entity_name = ?", newEntityName, oldEntityName);
-            jdbc.update("UPDATE meta_versions SET artifact_key = ? WHERE artifact_type = 'ENTITY' AND artifact_key = ?",
-                    newEntityName, oldEntityName);
-            jdbc.update(
-                    "UPDATE app_modules SET code = ?, name = ?, description = ?, route = ?, entity_name = ? " +
-                            "WHERE entity_name = ? AND system_module = FALSE",
-                    newEntityName, pluralName, description, "/data/" + newEntityName, newEntityName, oldEntityName
-            );
+            repo.renameDependentMetadata(oldEntityName, newEntityName);
+            repo.renameCustomModule(oldEntityName, newEntityName, pluralName, description);
         } else if (!systemEntity) {
-            jdbc.update(
-                    "UPDATE app_modules SET name = ?, description = ? WHERE entity_name = ? AND system_module = FALSE",
-                    pluralName, description, oldEntityName
-            );
+            repo.updateCustomModuleDisplay(oldEntityName, pluralName, description);
         }
 
         Map<String, Object> updated = getEntityBundle(newEntityName);
@@ -324,24 +221,13 @@ public class MetadataService {
         String tableName = deployer.sanitizeIdent(String.valueOf(existing.get("tableName")), "tableName");
 
         // Remove dependent metadata & custom RBAC module
-        jdbc.update("DELETE FROM meta_forms WHERE entity_name = ?", entityName);
-        jdbc.update("DELETE FROM meta_workflows WHERE entity_name = ?", entityName);
-        jdbc.update("DELETE FROM meta_reports WHERE entity_name = ?", entityName);
-        jdbc.update("DELETE FROM meta_screens WHERE entity_name = ?", entityName);
-        jdbc.update("DELETE FROM meta_versions WHERE artifact_type = 'ENTITY' AND artifact_key = ?", entityName);
-        jdbc.update("DELETE FROM app_modules WHERE entity_name = ? AND system_module = FALSE", entityName);
-        jdbc.update("DELETE FROM meta_entities WHERE id = ?::uuid", entityId);
+        repo.deleteDependentMetadata(entityName);
+        repo.deleteEntity(entityId);
 
         String ddlNote = "Physical table preserved.";
-        if (dropTable) {
-            Boolean tableExists = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?)",
-                    Boolean.class, tableName
-            );
-            if (Boolean.TRUE.equals(tableExists)) {
-                jdbc.execute("DROP TABLE IF EXISTS " + tableName);
-                ddlNote = "DROP TABLE IF EXISTS " + tableName;
-            }
+        if (dropTable && repo.physicalTableExists(tableName)) {
+            repo.dropPhysicalTable(tableName);
+            ddlNote = "DROP TABLE IF EXISTS " + tableName;
         }
 
         versions.recordDeployment(
@@ -376,55 +262,28 @@ public class MetadataService {
         boolean readOnlyOnUpdate = bool(body.get("readOnlyOnUpdate"));
         int sortOrder = body.get("sortOrder") instanceof Number n ? n.intValue() : 100;
 
-        jdbc.update(
-                "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, read_only_on_update, sort_order) " +
-                        "VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?) " +
-                        "ON CONFLICT (entity_id, field_name) DO UPDATE SET " +
-                        "  display_name = EXCLUDED.display_name, data_type = EXCLUDED.data_type, length = EXCLUDED.length, " +
-                        "  nullable = EXCLUDED.nullable, unique_value = EXCLUDED.unique_value, default_value = EXCLUDED.default_value, " +
-                        "  enum_options = EXCLUDED.enum_options, indexed = EXCLUDED.indexed, list_visible = EXCLUDED.list_visible, " +
-                        "  form_visible = EXCLUDED.form_visible, read_only = EXCLUDED.read_only, read_only_on_update = EXCLUDED.read_only_on_update, sort_order = EXCLUDED.sort_order",
+        repo.upsertField(
                 entityId, fieldName, columnName, displayName, dataType, length, nullable, uniqueValue,
                 defaultValue, enumJson, indexed, listVisible, formVisible, readOnly, readOnlyOnUpdate, sortOrder
         );
 
         // If field is marked NOT NULL, ensure REQUIRED rule exists
-        if (!nullable) {
-            Boolean ruleExists = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM meta_validation_rules WHERE entity_id = ?::uuid AND field_name = ? AND rule_type = 'REQUIRED')",
-                    Boolean.class, entityId, fieldName
-            );
-            if (!Boolean.TRUE.equals(ruleExists)) {
-                jdbc.update(
-                        "INSERT INTO meta_validation_rules (entity_id, field_name, rule_type, rule_value, error_message, active) " +
-                                "VALUES (?::uuid, ?, 'REQUIRED', NULL, ?, TRUE)",
-                        entityId, fieldName, "Pole '" + displayName + "' je povinné."
-                );
-            }
+        if (!nullable && !repo.validationRuleExists(entityId, fieldName, "REQUIRED")) {
+            repo.insertValidationRule(entityId, fieldName, "REQUIRED", null, "Pole '" + displayName + "' je povinné.", true);
         }
 
         // If field is marked UNIQUE, ensure UNIQUE validation rule exists
-        if (uniqueValue) {
-            Boolean uniqueRuleExists = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM meta_validation_rules WHERE entity_id = ?::uuid AND field_name = ? AND rule_type = 'UNIQUE')",
-                    Boolean.class, entityId, fieldName
-            );
-            if (!Boolean.TRUE.equals(uniqueRuleExists)) {
-                jdbc.update(
-                        "INSERT INTO meta_validation_rules (entity_id, field_name, rule_type, rule_value, error_message, active) " +
-                                "VALUES (?::uuid, ?, 'UNIQUE', NULL, ?, TRUE)",
-                        entityId, fieldName, "Hodnota pole '" + displayName + "' musí být unikátní."
-                );
-            }
+        if (uniqueValue && !repo.validationRuleExists(entityId, fieldName, "UNIQUE")) {
+            repo.insertValidationRule(entityId, fieldName, "UNIQUE", null, "Hodnota pole '" + displayName + "' musí být unikátní.", true);
         }
 
-        jdbc.update("UPDATE meta_entities SET updated_at = NOW() WHERE id = ?::uuid", entityId);
+        repo.touchEntity(entityId);
         return getEntityBundle(entityName);
     }
 
     @Transactional
     public Map<String, Object> deleteEntityField(String entityName, String fieldId) {
-        jdbc.update("DELETE FROM meta_fields WHERE id = ?::uuid", fieldId);
+        repo.deleteField(fieldId);
         return getEntityBundle(entityName);
     }
 
@@ -497,9 +356,7 @@ public class MetadataService {
                 body.get("name") != null && !str(body, "name").isBlank()
                         ? str(body, "name") : defaultRelName, "relationName");
 
-        jdbc.update(
-                "INSERT INTO meta_relations (name, source_entity_id, target_entity_id, relation_type, source_column, target_column, join_table, join_source_column, join_target_column, display_label, inverse_label, target_display_field, on_delete_action) " +
-                        "VALUES (?, ?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        repo.insertRelation(
                 relName, source.get("id"), target.get("id"), relType, sourceCol, targetCol,
                 joinTable, joinSourceCol, joinTargetCol, displayLabel, inverseLabel, targetDisplayField, onDelete
         );
@@ -510,70 +367,28 @@ public class MetadataService {
 
     @Transactional
     public Map<String, Object> deleteRelation(String relationId) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT r.id::text, r.name, se.entity_name AS \"sourceEntityName\" " +
-                        "FROM meta_relations r JOIN meta_entities se ON se.id = r.source_entity_id " +
-                        "WHERE r.id = ?::uuid",
-                relationId
-        );
-        if (rows.isEmpty()) throw ApiException.notFound("Vazba nebyla nalezena.");
-        String name = String.valueOf(rows.get(0).get("name"));
-        String sourceEntityName = String.valueOf(rows.get(0).get("sourceEntityName"));
-        jdbc.update("DELETE FROM meta_relations WHERE id = ?::uuid", relationId);
+        Map<String, Object> rel = repo.findRelationHeaderById(relationId)
+                .orElseThrow(() -> ApiException.notFound("Vazba nebyla nalezena."));
+        String name = String.valueOf(rel.get("name"));
+        String sourceEntityName = String.valueOf(rel.get("sourceEntityName"));
+        repo.deleteRelation(relationId);
         audit.log("DELETE_RELATION", "meta_relations", name, Map.of("source", sourceEntityName));
         return getEntityBundle(sourceEntityName);
     }
 
     public Map<String, Object> getRelationByName(String relationName) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT r.id::text, r.name, se.entity_name AS \"sourceEntityName\", se.table_name AS \"sourceTableName\", " +
-                        "       se.display_name AS \"sourceDisplayName\", se.plural_name AS \"sourcePluralName\", se.display_field AS \"sourceDisplayField\", " +
-                        "       te.entity_name AS \"targetEntityName\", te.table_name AS \"targetTableName\", " +
-                        "       te.display_name AS \"targetDisplayName\", te.plural_name AS \"targetPluralName\", " +
-                        "       r.relation_type AS \"relationType\", r.source_column AS \"sourceColumn\", " +
-                        "       r.target_column AS \"targetColumn\", r.join_table AS \"joinTable\", " +
-                        "       r.join_source_column AS \"joinSourceColumn\", r.join_target_column AS \"joinTargetColumn\", " +
-                        "       r.display_label AS \"displayLabel\", r.inverse_label AS \"inverseLabel\", " +
-                        "       r.target_display_field AS \"targetDisplayField\", r.on_delete_action AS \"onDeleteAction\" " +
-                        "FROM meta_relations r " +
-                        "JOIN meta_entities se ON se.id = r.source_entity_id " +
-                        "JOIN meta_entities te ON te.id = r.target_entity_id " +
-                        "WHERE r.name = ?",
-                relationName
-        );
-        if (rows.isEmpty()) throw ApiException.notFound("Vazba '" + relationName + "' nebyla nalezena.");
-        return rows.get(0);
+        return repo.findRelationByName(relationName)
+                .orElseThrow(() -> ApiException.notFound("Vazba '" + relationName + "' nebyla nalezena."));
     }
 
     private void ensureUuidRefField(Object entityId, String fieldName, String label, boolean unique) {
-        Boolean fExists = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM meta_fields WHERE entity_id = ?::uuid AND field_name = ?)",
-                Boolean.class, entityId, fieldName
-        );
-        if (!Boolean.TRUE.equals(fExists)) {
-            jdbc.update(
-                    "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, nullable, unique_value, indexed, list_visible, form_visible, sort_order) " +
-                            "VALUES (?::uuid, ?, ?, ?, 'UUID_REF', TRUE, ?, TRUE, TRUE, TRUE, 150)",
-                    entityId, fieldName, fieldName, label, unique
-            );
+        if (!repo.fieldExists(entityId, fieldName)) {
+            repo.insertUuidRefField(entityId, fieldName, label, unique);
         } else if (unique) {
-            jdbc.update(
-                    "UPDATE meta_fields SET unique_value = TRUE WHERE entity_id = ?::uuid AND field_name = ?",
-                    entityId, fieldName
-            );
+            repo.markFieldUnique(entityId, fieldName);
         }
-        if (unique) {
-            Boolean ruleExists = jdbc.queryForObject(
-                    "SELECT EXISTS (SELECT 1 FROM meta_validation_rules WHERE entity_id = ?::uuid AND field_name = ? AND rule_type = 'UNIQUE')",
-                    Boolean.class, entityId, fieldName
-            );
-            if (!Boolean.TRUE.equals(ruleExists)) {
-                jdbc.update(
-                        "INSERT INTO meta_validation_rules (entity_id, field_name, rule_type, rule_value, error_message, active) " +
-                                "VALUES (?::uuid, ?, 'UNIQUE', NULL, ?, TRUE)",
-                        entityId, fieldName, "Pole '" + label + "' musí být unikátní (vazba 1:1)."
-                );
-            }
+        if (unique && !repo.validationRuleExists(entityId, fieldName, "UNIQUE")) {
+            repo.insertValidationRule(entityId, fieldName, "UNIQUE", null, "Pole '" + label + "' musí být unikátní (vazba 1:1).", true);
         }
     }
 
@@ -587,17 +402,13 @@ public class MetadataService {
         String errorMessage = requireStr(body, "errorMessage");
         boolean active = !Boolean.FALSE.equals(body.get("active"));
 
-        jdbc.update(
-                "INSERT INTO meta_validation_rules (entity_id, field_name, rule_type, rule_value, error_message, active) " +
-                        "VALUES (?::uuid, ?, ?, ?, ?, ?)",
-                entityId, fieldName, ruleType, ruleValue, errorMessage, active
-        );
+        repo.insertValidationRule(entityId, fieldName, ruleType, ruleValue, errorMessage, active);
         return getEntityBundle(entityName);
     }
 
     @Transactional
     public Map<String, Object> deleteValidationRule(String entityName, String ruleId) {
-        jdbc.update("DELETE FROM meta_validation_rules WHERE id = ?::uuid", ruleId);
+        repo.deleteValidationRule(ruleId);
         return getEntityBundle(entityName);
     }
 
@@ -616,10 +427,7 @@ public class MetadataService {
                 summary != null && !summary.isBlank() ? summary : "Nasazení schématu " + entityName,
                 true
         );
-        jdbc.update(
-                "UPDATE meta_entities SET status = 'PUBLISHED', deployed = TRUE, current_version = ?, updated_at = NOW() WHERE entity_name = ?",
-                ver.get("versionNumber"), entityName
-        );
+        repo.updateEntityDeploymentStatus(entityName, ver.get("versionNumber"));
         versions.recordDeployment(
                 "DDL_SYNC", "SUCCESS",
                 "Nasazena entita '" + entityName + "' v" + ver.get("versionNumber"),
@@ -633,23 +441,7 @@ public class MetadataService {
     // FORMS (UI DESIGNER)
     // ------------------------------------------------------------------------
     public List<Map<String, Object>> listForms(String entityName) {
-        List<Map<String, Object>> rows;
-        if (entityName != null && !entityName.isBlank()) {
-            rows = jdbc.queryForList(
-                    "SELECT id::text, form_code AS \"formCode\", entity_name AS \"entityName\", name, description, " +
-                            "       is_default AS \"isDefault\", layout_json::text AS \"layoutJson\", status, " +
-                            "       current_version AS \"currentVersion\", created_by AS \"createdBy\", updated_at AS \"updatedAt\" " +
-                            "FROM meta_forms WHERE entity_name = ? ORDER BY is_default DESC, name",
-                    entityName
-            );
-        } else {
-            rows = jdbc.queryForList(
-                    "SELECT id::text, form_code AS \"formCode\", entity_name AS \"entityName\", name, description, " +
-                            "       is_default AS \"isDefault\", layout_json::text AS \"layoutJson\", status, " +
-                            "       current_version AS \"currentVersion\", created_by AS \"createdBy\", updated_at AS \"updatedAt\" " +
-                            "FROM meta_forms ORDER BY entity_name, is_default DESC, name"
-            );
-        }
+        List<Map<String, Object>> rows = repo.listForms(entityName);
         for (Map<String, Object> r : rows) {
             r.put("layout", json.toMap(String.valueOf(r.remove("layoutJson"))));
         }
@@ -667,7 +459,7 @@ public class MetadataService {
         String summary = str(body, "changeSummary");
 
         if (isDefault) {
-            jdbc.update("UPDATE meta_forms SET is_default = FALSE WHERE entity_name = ?", entityName);
+            repo.clearDefaultForm(entityName);
         }
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -681,13 +473,7 @@ public class MetadataService {
         Map<String, Object> ver = versions.createVersion("FORM", formCode, payload, summary, publish);
         int verNo = (int) ver.get("versionNumber");
 
-        jdbc.update(
-                "INSERT INTO meta_forms (form_code, entity_name, name, description, is_default, layout_json, status, current_version, created_by, updated_at) " +
-                        "VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, NOW()) " +
-                        "ON CONFLICT (form_code) DO UPDATE SET " +
-                        "  entity_name = EXCLUDED.entity_name, name = EXCLUDED.name, description = EXCLUDED.description, " +
-                        "  is_default = EXCLUDED.is_default, layout_json = EXCLUDED.layout_json, " +
-                        "  status = EXCLUDED.status, current_version = EXCLUDED.current_version, updated_at = NOW()",
+        repo.upsertForm(
                 formCode, entityName, name, desc, isDefault, json.toJson(layout),
                 publish ? "PUBLISHED" : "DRAFT", verNo, AuditLogService.currentUsername()
         );
@@ -699,13 +485,7 @@ public class MetadataService {
     // WORKFLOWS (DESIGNER)
     // ------------------------------------------------------------------------
     public List<Map<String, Object>> listWorkflows() {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id::text, workflow_code AS \"workflowCode\", name, description, entity_name AS \"entityName\", " +
-                        "       trigger_event AS \"triggerEvent\", conditions_json::text AS \"conditionsJson\", " +
-                        "       actions_json::text AS \"actionsJson\", active, status, current_version AS \"currentVersion\", " +
-                        "       created_by AS \"createdBy\", updated_at AS \"updatedAt\" " +
-                        "FROM meta_workflows ORDER BY entity_name, name"
-        );
+        List<Map<String, Object>> rows = repo.listWorkflows();
         for (Map<String, Object> r : rows) {
             r.put("conditions", json.toMapList(String.valueOf(r.remove("conditionsJson"))));
             r.put("actions", json.toMapList(String.valueOf(r.remove("actionsJson"))));
@@ -738,14 +518,7 @@ public class MetadataService {
         Map<String, Object> ver = versions.createVersion("WORKFLOW", code, payload, summary, publish);
         int verNo = (int) ver.get("versionNumber");
 
-        jdbc.update(
-                "INSERT INTO meta_workflows (workflow_code, name, description, entity_name, trigger_event, conditions_json, actions_json, active, status, current_version, created_by, updated_at) " +
-                        "VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, NOW()) " +
-                        "ON CONFLICT (workflow_code) DO UPDATE SET " +
-                        "  name = EXCLUDED.name, description = EXCLUDED.description, entity_name = EXCLUDED.entity_name, " +
-                        "  trigger_event = EXCLUDED.trigger_event, conditions_json = EXCLUDED.conditions_json, " +
-                        "  actions_json = EXCLUDED.actions_json, active = EXCLUDED.active, " +
-                        "  status = EXCLUDED.status, current_version = EXCLUDED.current_version, updated_at = NOW()",
+        repo.upsertWorkflow(
                 code, name, desc, entityName, triggerEvent, json.toJson(conditions), json.toJson(actions),
                 active, publish ? "PUBLISHED" : "DRAFT", verNo, AuditLogService.currentUsername()
         );
@@ -757,14 +530,7 @@ public class MetadataService {
     // REPORTS (DESIGNER)
     // ------------------------------------------------------------------------
     public List<Map<String, Object>> listReports() {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id::text, report_code AS \"reportCode\", name, description, entity_name AS \"entityName\", " +
-                        "       chart_type AS \"chartType\", group_by_field AS \"groupByField\", " +
-                        "       metric_type AS \"metricType\", metric_field AS \"metricField\", " +
-                        "       filters_json::text AS \"filtersJson\", status, current_version AS \"currentVersion\", " +
-                        "       created_by AS \"createdBy\", updated_at AS \"updatedAt\" " +
-                        "FROM meta_reports ORDER BY name"
-        );
+        List<Map<String, Object>> rows = repo.listReports();
         for (Map<String, Object> r : rows) {
             r.put("filters", json.toMapList(String.valueOf(r.remove("filtersJson"))));
         }
@@ -798,15 +564,7 @@ public class MetadataService {
         Map<String, Object> ver = versions.createVersion("REPORT", code, payload, summary, publish);
         int verNo = (int) ver.get("versionNumber");
 
-        jdbc.update(
-                "INSERT INTO meta_reports (report_code, name, description, entity_name, chart_type, group_by_field, metric_type, metric_field, filters_json, status, current_version, created_by, updated_at) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, NOW()) " +
-                        "ON CONFLICT (report_code) DO UPDATE SET " +
-                        "  name = EXCLUDED.name, description = EXCLUDED.description, entity_name = EXCLUDED.entity_name, " +
-                        "  chart_type = EXCLUDED.chart_type, group_by_field = EXCLUDED.group_by_field, " +
-                        "  metric_type = EXCLUDED.metric_type, metric_field = EXCLUDED.metric_field, " +
-                        "  filters_json = EXCLUDED.filters_json, status = EXCLUDED.status, " +
-                        "  current_version = EXCLUDED.current_version, updated_at = NOW()",
+        repo.upsertReport(
                 code, name, desc, entityName, chartType, groupByField, metricType, metricField,
                 json.toJson(filters), publish ? "PUBLISHED" : "DRAFT", verNo, AuditLogService.currentUsername()
         );
@@ -818,25 +576,7 @@ public class MetadataService {
     // SCREENS (CUSTOMIZABLE UI SCREEN DESIGNER)
     // ------------------------------------------------------------------------
     public List<Map<String, Object>> listScreens(String screenType) {
-        List<Map<String, Object>> rows;
-        if (screenType != null && !screenType.isBlank()) {
-            rows = jdbc.queryForList(
-                    "SELECT id::text, screen_code AS \"screenCode\", screen_type AS \"screenType\", entity_name AS \"entityName\", " +
-                            "       title, subtitle, title_key AS \"titleKey\", subtitle_key AS \"subtitleKey\", " +
-                            "       config_json::text AS \"configJson\", status, current_version AS \"currentVersion\", " +
-                            "       created_by AS \"createdBy\", updated_at AS \"updatedAt\" " +
-                            "FROM meta_screens WHERE screen_type = ? ORDER BY screen_type, screen_code",
-                    screenType.toUpperCase()
-            );
-        } else {
-            rows = jdbc.queryForList(
-                    "SELECT id::text, screen_code AS \"screenCode\", screen_type AS \"screenType\", entity_name AS \"entityName\", " +
-                            "       title, subtitle, title_key AS \"titleKey\", subtitle_key AS \"subtitleKey\", " +
-                            "       config_json::text AS \"configJson\", status, current_version AS \"currentVersion\", " +
-                            "       created_by AS \"createdBy\", updated_at AS \"updatedAt\" " +
-                            "FROM meta_screens ORDER BY screen_type, screen_code"
-            );
-        }
+        List<Map<String, Object>> rows = repo.listScreens(screenType);
         for (Map<String, Object> r : rows) {
             r.put("config", json.toMap(String.valueOf(r.remove("configJson"))));
         }
@@ -844,16 +584,9 @@ public class MetadataService {
     }
 
     public Map<String, Object> getScreen(String screenCode) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id::text, screen_code AS \"screenCode\", screen_type AS \"screenType\", entity_name AS \"entityName\", " +
-                        "       title, subtitle, title_key AS \"titleKey\", subtitle_key AS \"subtitleKey\", " +
-                        "       config_json::text AS \"configJson\", status, current_version AS \"currentVersion\", " +
-                        "       created_by AS \"createdBy\", updated_at AS \"updatedAt\" " +
-                        "FROM meta_screens WHERE screen_code = ?",
-                screenCode
-        );
-        if (rows.isEmpty()) throw ApiException.notFound("Obrazovka '" + screenCode + "' nebyla nalezena.");
-        Map<String, Object> r = new LinkedHashMap<>(rows.get(0));
+        Map<String, Object> raw = repo.findScreen(screenCode)
+                .orElseThrow(() -> ApiException.notFound("Obrazovka '" + screenCode + "' nebyla nalezena."));
+        Map<String, Object> r = new LinkedHashMap<>(raw);
         r.put("config", json.toMap(String.valueOf(r.remove("configJson"))));
         return r;
     }
@@ -883,15 +616,7 @@ public class MetadataService {
         Map<String, Object> ver = versions.createVersion("SCREEN", code, payload, summary, publish);
         int verNo = (int) ver.get("versionNumber");
 
-        jdbc.update(
-                "INSERT INTO meta_screens (screen_code, screen_type, entity_name, title, subtitle, title_key, subtitle_key, config_json, status, current_version, created_by, updated_at) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, NOW()) " +
-                        "ON CONFLICT (screen_code) DO UPDATE SET " +
-                        "  screen_type = EXCLUDED.screen_type, entity_name = EXCLUDED.entity_name, " +
-                        "  title = EXCLUDED.title, subtitle = EXCLUDED.subtitle, " +
-                        "  title_key = EXCLUDED.title_key, subtitle_key = EXCLUDED.subtitle_key, " +
-                        "  config_json = EXCLUDED.config_json, status = EXCLUDED.status, " +
-                        "  current_version = EXCLUDED.current_version, updated_at = NOW()",
+        repo.upsertScreen(
                 code, screenType, entityName, title, subtitle, titleKey, subtitleKey,
                 json.toJson(config), publish ? "PUBLISHED" : "DRAFT", verNo, AuditLogService.currentUsername()
         );
@@ -914,43 +639,34 @@ public class MetadataService {
         switch (type) {
             case "FORM" -> {
                 Object layout = payload.get("layout") != null ? payload.get("layout") : payload.get("layoutJson");
-                jdbc.update(
-                        "UPDATE meta_forms SET name = ?, description = ?, is_default = ?, layout_json = ?::jsonb, " +
-                                "status = 'PUBLISHED', current_version = ?, updated_at = NOW() WHERE form_code = ?",
-                        str(payload, "name"), str(payload, "description"), bool(payload.get("isDefault")),
-                        json.toJson(layout), versionNumber, key
+                repo.applyFormVersion(
+                        key, str(payload, "name"), str(payload, "description"),
+                        bool(payload.get("isDefault")), json.toJson(layout), versionNumber
                 );
             }
             case "WORKFLOW" -> {
                 Object cond = payload.get("conditions") != null ? payload.get("conditions") : payload.get("conditionsJson");
                 Object act = payload.get("actions") != null ? payload.get("actions") : payload.get("actionsJson");
-                jdbc.update(
-                        "UPDATE meta_workflows SET name = ?, description = ?, entity_name = ?, trigger_event = ?, " +
-                                "conditions_json = ?::jsonb, actions_json = ?::jsonb, active = ?, " +
-                                "status = 'PUBLISHED', current_version = ?, updated_at = NOW() WHERE workflow_code = ?",
-                        str(payload, "name"), str(payload, "description"), str(payload, "entityName"),
+                repo.applyWorkflowVersion(
+                        key, str(payload, "name"), str(payload, "description"), str(payload, "entityName"),
                         str(payload, "triggerEvent"), json.toJson(cond), json.toJson(act),
-                        !Boolean.FALSE.equals(payload.get("active")), versionNumber, key
+                        !Boolean.FALSE.equals(payload.get("active")), versionNumber
                 );
             }
             case "REPORT" -> {
                 Object filters = payload.get("filters") != null ? payload.get("filters") : payload.get("filtersJson");
-                jdbc.update(
-                        "UPDATE meta_reports SET name = ?, description = ?, entity_name = ?, chart_type = ?, " +
-                                "group_by_field = ?, metric_type = ?, metric_field = ?, filters_json = ?::jsonb, " +
-                                "status = 'PUBLISHED', current_version = ?, updated_at = NOW() WHERE report_code = ?",
-                        str(payload, "name"), str(payload, "description"), str(payload, "entityName"),
+                repo.applyReportVersion(
+                        key, str(payload, "name"), str(payload, "description"), str(payload, "entityName"),
                         str(payload, "chartType"), str(payload, "groupByField"), str(payload, "metricType"),
-                        str(payload, "metricField"), json.toJson(filters), versionNumber, key
+                        str(payload, "metricField"), json.toJson(filters), versionNumber
                 );
             }
             case "SCREEN" -> {
                 Object config = payload.get("config") != null ? payload.get("config") : payload.get("configJson");
-                jdbc.update(
-                        "UPDATE meta_screens SET title = ?, subtitle = ?, title_key = ?, subtitle_key = ?, " +
-                                "config_json = ?::jsonb, status = 'PUBLISHED', current_version = ?, updated_at = NOW() WHERE screen_code = ?",
-                        str(payload, "title"), str(payload, "subtitle"), str(payload, "titleKey"), str(payload, "subtitleKey"),
-                        json.toJson(config), versionNumber, key
+                repo.applyScreenVersion(
+                        key, str(payload, "title"), str(payload, "subtitle"),
+                        str(payload, "titleKey"), str(payload, "subtitleKey"),
+                        json.toJson(config), versionNumber
                 );
             }
             case "ENTITY" -> {
@@ -960,18 +676,15 @@ public class MetadataService {
                     replaceFields(eid, asMapList(fl));
                 }
                 if (payload.get("validations") instanceof List<?> vl) {
-                    jdbc.update("DELETE FROM meta_validation_rules WHERE entity_id = ?::uuid", eid);
+                    repo.deleteValidationRulesByEntityId(eid);
                     for (Map<String, Object> r : asMapList(vl)) {
-                        jdbc.update(
-                                "INSERT INTO meta_validation_rules (entity_id, field_name, rule_type, rule_value, error_message, active) " +
-                                        "VALUES (?::uuid, ?, ?, ?, ?, ?)",
+                        repo.insertValidationRule(
                                 eid, str(r, "fieldName"), str(r, "ruleType"), str(r, "ruleValue"),
                                 str(r, "errorMessage"), !Boolean.FALSE.equals(r.get("active"))
                         );
                     }
                 }
-                jdbc.update("UPDATE meta_entities SET status = 'PUBLISHED', current_version = ?, updated_at = NOW() WHERE id = ?::uuid",
-                        versionNumber, eid);
+                repo.updateEntityDeploymentStatus(key, versionNumber);
                 Map<String, Object> bundle = getEntityBundle(key);
                 deployer.deployEntity(bundle,
                         (List<Map<String, Object>>) bundle.get("fields"),
@@ -1040,27 +753,19 @@ public class MetadataService {
     }
 
     public Map<String, Object> getEntityRow(String entityName) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id::text, entity_name AS \"entityName\", table_name AS \"tableName\", " +
-                        "       display_name AS \"displayName\", module_code AS \"moduleCode\", display_field AS \"displayField\" " +
-                        "FROM meta_entities WHERE entity_name = ?",
-                entityName
-        );
-        if (rows.isEmpty()) throw ApiException.notFound("Entita '" + entityName + "' nenalezena.");
-        return rows.get(0);
+        return repo.findEntityRowByName(entityName)
+                .orElseThrow(() -> ApiException.notFound("Entita '" + entityName + "' nenalezena."));
     }
 
     private void replaceFields(String entityId, List<Map<String, Object>> fields) {
-        jdbc.update("DELETE FROM meta_fields WHERE entity_id = ?::uuid", entityId);
+        repo.deleteFieldsByEntityId(entityId);
         int order = 10;
         for (Map<String, Object> f : fields) {
             String fieldName = deployer.sanitizeIdent(requireStr(f, "fieldName"), "fieldName");
             String colName = f.get("columnName") != null && !str(f, "columnName").isBlank()
                     ? deployer.sanitizeIdent(str(f, "columnName"), "columnName") : fieldName;
             String enumJson = f.get("enumOptions") != null ? json.toJson(f.get("enumOptions")) : null;
-            jdbc.update(
-                    "INSERT INTO meta_fields (entity_id, field_name, column_name, display_name, data_type, length, nullable, unique_value, default_value, enum_options, indexed, list_visible, form_visible, read_only, read_only_on_update, sort_order) " +
-                            "VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)",
+            repo.insertField(
                     entityId, fieldName, colName,
                     f.get("displayName") != null ? str(f, "displayName") : fieldName,
                     f.get("dataType") != null ? str(f, "dataType").toUpperCase() : "STRING",

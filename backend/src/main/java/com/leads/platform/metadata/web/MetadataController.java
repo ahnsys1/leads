@@ -1,8 +1,8 @@
 package com.leads.platform.metadata.web;
 
 import com.leads.platform.auth.PermissionService;
-import com.leads.platform.metadata.service.MetadataService;
-import com.leads.platform.metadata.service.VersionService;
+import com.leads.platform.metadata.application.MetadataApplicationService;
+import com.leads.platform.metadata.application.VersionService;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -11,11 +11,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/metadata")
 public class MetadataController {
-    private final MetadataService meta;
+    private final MetadataApplicationService meta;
     private final VersionService versions;
     private final PermissionService perms;
 
-    public MetadataController(MetadataService meta, VersionService versions, PermissionService perms) {
+    public MetadataController(MetadataApplicationService meta, VersionService versions, PermissionService perms) {
         this.meta = meta;
         this.versions = versions;
         this.perms = perms;

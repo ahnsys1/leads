@@ -1,13 +1,13 @@
-package com.leads.platform.data;
+package com.leads.platform.data.application;
 
 import com.leads.platform.auth.PermissionService;
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
 import com.leads.platform.common.events.RecordChangedEvent;
-import com.leads.platform.metadata.service.MetadataService;
-import com.leads.platform.metadata.service.SchemaDeployerService;
+import com.leads.platform.data.domain.DynamicDataRepository;
+import com.leads.platform.metadata.application.MetadataApplicationService;
+import com.leads.platform.metadata.domain.SchemaDeployer;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,20 +21,20 @@ import java.util.regex.Pattern;
 public class DynamicDataService {
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
-    private final JdbcTemplate jdbc;
-    private final MetadataService meta;
-    private final SchemaDeployerService deployer;
+    private final DynamicDataRepository records;
+    private final MetadataApplicationService meta;
+    private final SchemaDeployer deployer;
     private final ApplicationEventPublisher events;
     private final AuditLogService audit;
     private final PermissionService perms;
 
-    public DynamicDataService(JdbcTemplate jdbc,
-                              MetadataService meta,
-                              SchemaDeployerService deployer,
+    public DynamicDataService(DynamicDataRepository records,
+                              MetadataApplicationService meta,
+                              SchemaDeployer deployer,
                               ApplicationEventPublisher events,
                               AuditLogService audit,
                               PermissionService perms) {
-        this.jdbc = jdbc;
+        this.records = records;
         this.meta = meta;
         this.deployer = deployer;
         this.events = events;
@@ -137,22 +137,14 @@ public class DynamicDataService {
         String orderDir = "asc".equalsIgnoreCase(sortDir) ? "ASC" : "DESC";
         String tieBreakOrder = "lead".equals(entityName) && "created_at".equals(orderCol) ? ", id " + orderDir : "";
 
-        Long total = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM " + table + whereSql,
-                Long.class, params.toArray()
-        );
-
-        List<Object> dataParams = new ArrayList<>(params);
-        dataParams.add(safeSize);
-        dataParams.add(offset);
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT * FROM " + table + whereSql + " ORDER BY " + orderCol + " " + orderDir + tieBreakOrder + " LIMIT ? OFFSET ?",
-                dataParams.toArray()
+        long total = records.count(table, whereSql, params);
+        List<Map<String, Object>> rows = records.findAll(
+                table, whereSql, orderCol + " " + orderDir + tieBreakOrder, safeSize, offset, params
         );
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("content", rows);
-        result.put("totalElements", total != null ? total : 0);
+        result.put("totalElements", total);
         result.put("page", safePage);
         result.put("size", safeSize);
         return result;
@@ -161,14 +153,12 @@ public class DynamicDataService {
     public Map<String, Object> getById(String entityName, String id) {
         Map<String, Object> bundle = meta.getEntityBundle(entityName);
         String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT * FROM " + table + " WHERE id = ?::uuid", id
-        );
-        if (rows.isEmpty()) throw ApiException.notFound("Záznam nebyl nalezen.");
+        Map<String, Object> row = records.findById(table, id)
+                .orElseThrow(() -> ApiException.notFound("Záznam nebyl nalezen."));
         if ("lead".equals(entityName)) {
             perms.requireLeadAccess(id);
         }
-        return rows.get(0);
+        return row;
     }
 
     @Transactional
@@ -195,7 +185,6 @@ public class DynamicDataService {
         validate(table, fields, rules, data, null);
 
         List<String> cols = new ArrayList<>();
-        List<String> placeholders = new ArrayList<>();
         List<Object> values = new ArrayList<>();
         for (Map<String, Object> f : fields) {
             String fn = String.valueOf(f.get("fieldName"));
@@ -205,7 +194,6 @@ public class DynamicDataService {
             Object converted = convertValue(raw, String.valueOf(f.get("dataType")));
             if (converted == null && raw == null) continue;
             cols.add(col);
-            placeholders.add("?");
             values.add(converted);
         }
 
@@ -213,9 +201,7 @@ public class DynamicDataService {
             throw ApiException.badRequest("Žádná platná pole k uložení.");
         }
 
-        String sql = "INSERT INTO " + table + " (" + String.join(", ", cols) + ") VALUES ("
-                + String.join(", ", placeholders) + ") RETURNING *";
-        Map<String, Object> created = jdbc.queryForMap(sql, values.toArray());
+        Map<String, Object> created = records.insert(table, cols, values);
         String recordId = String.valueOf(created.get("id"));
 
         audit.log("CREATE", entityName, recordId, Map.of("table", table));
@@ -268,7 +254,7 @@ public class DynamicDataService {
         sets.add("updated_at = NOW()");
         values.add(UUID.fromString(id));
 
-        jdbc.update("UPDATE " + table + " SET " + String.join(", ", sets) + " WHERE id = ?", values.toArray());
+        records.update(table, sets, values);
         Map<String, Object> updated = getById(entityName, id);
 
         audit.log("UPDATE", entityName, id, Map.of("table", table));
@@ -286,7 +272,7 @@ public class DynamicDataService {
         Map<String, Object> bundle = meta.getEntityBundle(entityName);
         String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
         Map<String, Object> existing = getById(entityName, id);
-        jdbc.update("DELETE FROM " + table + " WHERE id = ?::uuid", id);
+        records.delete(table, id);
         audit.log("DELETE", entityName, id, Map.of("table", table));
         events.publishEvent(RecordChangedEvent.of(entityName, "ON_DELETE", id, new LinkedHashMap<>(existing), table));
         return Map.of("deleted", true, "id", id);
@@ -321,11 +307,7 @@ public class DynamicDataService {
             params.add(username);
         }
         String whereSql = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
-        List<Map<String, Object>> rows = new ArrayList<>(jdbc.queryForList(
-                "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
-                        "FROM " + table + whereSql + " ORDER BY " + displayField + " LIMIT 200",
-                params.toArray()
-        ));
+        List<Map<String, Object>> rows = records.lookup(table, displayField, whereSql, params, 200);
 
         if (includeId != null && !includeId.isBlank()) {
             String trimmedId = includeId.trim();
@@ -334,22 +316,15 @@ public class DynamicDataService {
                 try {
                     UUID uuid = UUID.fromString(trimmedId);
                     List<Object> incParams = new ArrayList<>();
-                    incParams.add(uuid);
-                    String incWhere = "id = ?";
+                    String extraWhere = "";
                     if ("lead".equals(entityName) && !perms.canSeeAllLeads()) {
                         String username = AuditLogService.currentUsername();
-                        incWhere += " AND " + perms.leadVisibilitySql(table);
+                        extraWhere = " AND " + perms.leadVisibilitySql(table);
                         incParams.add(username);
                         incParams.add(username);
                     }
-                    List<Map<String, Object>> selected = jdbc.queryForList(
-                            "SELECT id::text AS value, COALESCE(CAST(" + displayField + " AS TEXT), id::text) AS label " +
-                                    "FROM " + table + " WHERE " + incWhere,
-                            incParams.toArray()
-                    );
-                    if (!selected.isEmpty()) {
-                        rows.add(0, selected.get(0));
-                    }
+                    records.findLookupById(table, displayField, uuid, extraWhere, incParams)
+                            .ifPresent(selected -> rows.add(0, selected));
                 } catch (IllegalArgumentException ignored) {
                     // Ignore malformed includeId
                 }
@@ -372,23 +347,18 @@ public class DynamicDataService {
         getById(entityName, id);
         UUID recordUuid = parseUuid(id, "id");
 
-        List<Object> params = new ArrayList<>();
-        params.add(recordUuid);
+        List<Object> extraParams = new ArrayList<>();
         String visibility = "";
         if ("lead".equals(otherEntity) && !perms.canSeeAllLeads()) {
             String username = AuditLogService.currentUsername();
             visibility = " AND " + perms.leadVisibilitySql("t");
-            params.add(username);
-            params.add(username);
+            extraParams.add(username);
+            extraParams.add(username);
         }
 
-        List<Map<String, Object>> items = jdbc.queryForList(
-                "SELECT t.id::text AS id, COALESCE(CAST(t." + otherDisplayField + " AS TEXT), t.id::text) AS label " +
-                        "FROM " + otherTable + " t " +
-                        "JOIN " + joinTable + " j ON j." + otherJoinCol + " = t.id " +
-                        "WHERE j." + myJoinCol + " = ?" + visibility + " " +
-                        "ORDER BY label",
-                params.toArray()
+        List<Map<String, Object>> items = records.findManyToManyLinks(
+                otherTable, otherDisplayField, joinTable, myJoinCol, otherJoinCol,
+                recordUuid, visibility, extraParams
         );
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -424,20 +394,15 @@ public class DynamicDataService {
                 perms.requireLeadAccess(tid);
             }
             String username = AuditLogService.currentUsername();
-            jdbc.update(
-                    "DELETE FROM " + joinTable + " j USING leads l " +
-                            "WHERE j." + otherJoinCol + " = l.id AND j." + myJoinCol + " = ? AND " + perms.leadVisibilitySql("l"),
-                    recordUuid, username, username
+            records.deleteVisibleLeadManyToManyLinks(
+                    joinTable, myJoinCol, otherJoinCol, recordUuid, perms.leadVisibilitySql("l"), username
             );
         } else {
-            jdbc.update("DELETE FROM " + joinTable + " WHERE " + myJoinCol + " = ?", recordUuid);
+            records.deleteManyToManyLinks(joinTable, myJoinCol, recordUuid);
         }
 
         for (String tid : cleanIds) {
-            jdbc.update(
-                    "INSERT INTO " + joinTable + " (" + myJoinCol + ", " + otherJoinCol + ") VALUES (?, ?) ON CONFLICT DO NOTHING",
-                    recordUuid, parseUuid(tid, "targetId")
-            );
+            records.insertManyToManyLink(joinTable, myJoinCol, otherJoinCol, recordUuid, parseUuid(tid, "targetId"));
         }
 
         audit.log("UPDATE_RELATION_MN", joinTable, id, Map.of("relation", relationName, "count", cleanIds.size()));
@@ -566,13 +531,7 @@ public class DynamicDataService {
     }
 
     private boolean valueExists(String table, String col, String strVal, String excludeId) {
-        String sql = excludeId == null
-                ? "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE CAST(" + col + " AS TEXT) = ?)"
-                : "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE CAST(" + col + " AS TEXT) = ? AND id <> ?::uuid)";
-        Boolean exists = excludeId == null
-                ? jdbc.queryForObject(sql, Boolean.class, strVal)
-                : jdbc.queryForObject(sql, Boolean.class, strVal, excludeId);
-        return Boolean.TRUE.equals(exists);
+        return records.valueExists(table, col, strVal, excludeId);
     }
 
     private boolean isNumericType(String dataType) {

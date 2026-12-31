@@ -1,4 +1,4 @@
-package com.leads.platform.workflow;
+package com.leads.platform.workflow.application;
 
 import com.leads.platform.common.events.RecordChangedEvent;
 import org.springframework.context.event.EventListener;
@@ -8,9 +8,9 @@ import java.util.LinkedHashMap;
 
 @Component
 public class WorkflowEventListener {
-    private final WorkflowEngineService workflowEngine;
+    private final WorkflowApplicationService workflowEngine;
 
-    public WorkflowEventListener(WorkflowEngineService workflowEngine) {
+    public WorkflowEventListener(WorkflowApplicationService workflowEngine) {
         this.workflowEngine = workflowEngine;
     }
 

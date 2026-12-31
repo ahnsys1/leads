@@ -2,8 +2,8 @@ package com.leads.platform.reporting.application;
 
 import com.leads.platform.auth.PermissionService;
 import com.leads.platform.common.ApiException;
-import com.leads.platform.metadata.service.MetadataService;
-import com.leads.platform.metadata.service.SchemaDeployerService;
+import com.leads.platform.metadata.application.MetadataApplicationService;
+import com.leads.platform.metadata.domain.SchemaDeployer;
 import com.leads.platform.reporting.domain.ReportRepository;
 import org.springframework.stereotype.Service;
 
@@ -16,13 +16,13 @@ import java.util.Set;
 @Service
 public class ReportApplicationService {
     private final ReportRepository reports;
-    private final MetadataService meta;
-    private final SchemaDeployerService deployer;
+    private final MetadataApplicationService meta;
+    private final SchemaDeployer deployer;
     private final PermissionService perms;
 
     public ReportApplicationService(ReportRepository reports,
-                                    MetadataService meta,
-                                    SchemaDeployerService deployer,
+                                    MetadataApplicationService meta,
+                                    SchemaDeployer deployer,
                                     PermissionService perms) {
         this.reports = reports;
         this.meta = meta;

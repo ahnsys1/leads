@@ -1,10 +1,12 @@
-package com.leads.platform.data;
+package com.leads.platform.data.application;
 
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
 import com.leads.platform.common.events.RecordChangedEvent;
+import com.leads.platform.data.domain.LeadConversionCommand;
+import com.leads.platform.data.domain.LeadConversionRepository;
+import com.leads.platform.data.domain.LeadConversionResult;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,23 +14,22 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * Atomic enterprise conversion: Lead -> Account + Contact + Opportunity.
  */
 @Service
 public class LeadConversionService {
-    private final JdbcTemplate jdbc;
+    private final LeadConversionRepository conversions;
     private final DynamicDataService data;
     private final ApplicationEventPublisher events;
     private final AuditLogService audit;
 
-    public LeadConversionService(JdbcTemplate jdbc,
+    public LeadConversionService(LeadConversionRepository conversions,
                                  DynamicDataService data,
                                  ApplicationEventPublisher events,
                                  AuditLogService audit) {
-        this.jdbc = jdbc;
+        this.conversions = conversions;
         this.data = data;
         this.events = events;
         this.audit = audit;
@@ -54,42 +55,26 @@ public class LeadConversionService {
                 ? bd
                 : new BigDecimal(strOr(lead.get("estimated_value"), "0"));
 
-        UUID accountId = jdbc.queryForObject(
-                "INSERT INTO accounts (name, phone, owner_username, notes) VALUES (?, ?, ?, ?) RETURNING id",
-                UUID.class, companyName, lead.get("phone"), owner, "Vytvořeno konverzí z leadu: " + lead.get("title")
-        );
-
-        UUID contactId = jdbc.queryForObject(
-                "INSERT INTO contacts (first_name, last_name, full_name, email, phone, account_id, owner_username, notes) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-                UUID.class, firstName, lastName, (firstName + " " + lastName).trim(),
-                lead.get("email"), lead.get("phone"), accountId, owner,
-                "Vytvořeno konverzí z leadu: " + lead.get("title")
-        );
-
-        UUID oppId = jdbc.queryForObject(
-                "INSERT INTO opportunities (name, amount, currency, stage_code, probability, expected_close, account_id, contact_id, source_lead_id, owner_username, notes) " +
-                        "VALUES (?, ?, 'CZK', 'QUALIFIED', 25, ?, ?, ?, ?::uuid, ?, ?) RETURNING id",
-                UUID.class, oppName, amount, LocalDate.now().plusDays(30),
-                accountId, contactId, leadId, owner, lead.get("notes")
-        );
-
-        // Link existing activities from the lead to the new opportunity & account
-        jdbc.update(
-                "UPDATE activities SET opportunity_id = ?, account_id = ? WHERE lead_id = ?::uuid",
-                oppId, accountId, leadId
-        );
-
-        jdbc.update(
-                "UPDATE leads SET status = 'CONVERTED', converted = TRUE, updated_at = NOW() WHERE id = ?::uuid",
-                leadId
-        );
+        LeadConversionResult converted = conversions.convert(new LeadConversionCommand(
+                leadId,
+                companyName,
+                nullableString(lead.get("phone")),
+                owner,
+                String.valueOf(lead.get("title")),
+                nullableString(lead.get("notes")),
+                firstName,
+                lastName,
+                nullableString(lead.get("email")),
+                oppName,
+                amount,
+                LocalDate.now().plusDays(30)
+        ));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("leadId", leadId);
-        result.put("accountId", accountId.toString());
-        result.put("contactId", contactId.toString());
-        result.put("opportunityId", oppId.toString());
+        result.put("accountId", converted.accountId().toString());
+        result.put("contactId", converted.contactId().toString());
+        result.put("opportunityId", converted.opportunityId().toString());
         result.put("opportunityName", oppName);
 
         audit.log("CONVERT_LEAD", "lead", leadId, result);
@@ -101,5 +86,9 @@ public class LeadConversionService {
         if (v == null) return fallback;
         String s = String.valueOf(v).trim();
         return s.isEmpty() ? fallback : s;
+    }
+
+    private static String nullableString(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
 }

@@ -1,8 +1,10 @@
-package com.leads.platform.data;
+package com.leads.platform.data.web;
 
 import com.leads.platform.auth.PermissionService;
-import com.leads.platform.metadata.service.MetadataService;
-import com.leads.platform.workflow.WorkflowEngineService;
+import com.leads.platform.data.application.DynamicDataService;
+import com.leads.platform.data.application.LeadConversionService;
+import com.leads.platform.metadata.application.MetadataApplicationService;
+import com.leads.platform.workflow.application.WorkflowApplicationService;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
@@ -14,15 +16,15 @@ import java.util.Map;
 public class DynamicDataController {
     private final DynamicDataService data;
     private final LeadConversionService conversion;
-    private final MetadataService meta;
+    private final MetadataApplicationService meta;
     private final PermissionService perms;
-    private final WorkflowEngineService workflows;
+    private final WorkflowApplicationService workflows;
 
     public DynamicDataController(DynamicDataService data,
                                  LeadConversionService conversion,
-                                 MetadataService meta,
+                                 MetadataApplicationService meta,
                                  PermissionService perms,
-                                 WorkflowEngineService workflows) {
+                                 WorkflowApplicationService workflows) {
         this.data = data;
         this.conversion = conversion;
         this.meta = meta;

@@ -1,6 +1,7 @@
-package com.leads.platform.metadata.service;
+package com.leads.platform.metadata.infrastructure;
 
 import com.leads.platform.common.ApiException;
+import com.leads.platform.metadata.domain.SchemaDeployer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -14,7 +15,7 @@ import java.util.regex.Pattern;
  * All identifiers are restricted to [a-z][a-z0-9_]* to prevent SQL injection.
  */
 @Service
-public class SchemaDeployerService {
+public class SchemaDeployerService implements SchemaDeployer {
     private static final Pattern SAFE_IDENT = Pattern.compile("^[a-z][a-z0-9_]{0,62}$");
 
     private final JdbcTemplate jdbc;
@@ -23,6 +24,7 @@ public class SchemaDeployerService {
         this.jdbc = jdbc;
     }
 
+    @Override
     public String sanitizeIdent(String raw, String label) {
         if (raw == null || raw.isBlank()) {
             throw ApiException.badRequest("Identifikátor '" + label + "' nesmí být prázdný.");
@@ -34,6 +36,7 @@ public class SchemaDeployerService {
         return normalized;
     }
 
+    @Override
     public List<String> deployEntity(Map<String, Object> entity,
                                      List<Map<String, Object>> fields,
                                      List<Map<String, Object>> relations) {
