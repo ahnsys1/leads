@@ -2,7 +2,8 @@ package com.leads.platform.data;
 
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
-import com.leads.platform.workflow.WorkflowEngineService;
+import com.leads.platform.common.events.RecordChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,16 +21,16 @@ import java.util.UUID;
 public class LeadConversionService {
     private final JdbcTemplate jdbc;
     private final DynamicDataService data;
-    private final WorkflowEngineService workflows;
+    private final ApplicationEventPublisher events;
     private final AuditLogService audit;
 
     public LeadConversionService(JdbcTemplate jdbc,
                                  DynamicDataService data,
-                                 WorkflowEngineService workflows,
+                                 ApplicationEventPublisher events,
                                  AuditLogService audit) {
         this.jdbc = jdbc;
         this.data = data;
-        this.workflows = workflows;
+        this.events = events;
         this.audit = audit;
     }
 
@@ -92,7 +93,7 @@ public class LeadConversionService {
         result.put("opportunityName", oppName);
 
         audit.log("CONVERT_LEAD", "lead", leadId, result);
-        workflows.execute("lead", "ON_CONVERT", leadId, new LinkedHashMap<>(lead), "leads");
+        events.publishEvent(RecordChangedEvent.of("lead", "ON_CONVERT", leadId, new LinkedHashMap<>(lead), "leads"));
         return result;
     }
 

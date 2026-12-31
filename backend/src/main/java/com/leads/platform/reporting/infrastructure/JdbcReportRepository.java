@@ -1,27 +1,25 @@
-package com.leads.platform.reporting;
+package com.leads.platform.reporting.infrastructure;
 
-import com.leads.platform.common.ApiException;
-import com.leads.platform.metadata.service.MetadataService;
-import com.leads.platform.metadata.service.SchemaDeployerService;
+import com.leads.platform.reporting.domain.ReportRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
+import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
-import java.util.*;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
-@Service
-public class ReportService {
+@Repository
+public class JdbcReportRepository implements ReportRepository {
     private final JdbcTemplate jdbc;
-    private final MetadataService meta;
-    private final SchemaDeployerService deployer;
 
-    public ReportService(JdbcTemplate jdbc, MetadataService meta, SchemaDeployerService deployer) {
+    public JdbcReportRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
-        this.meta = meta;
-        this.deployer = deployer;
     }
 
-    public Map<String, Object> dashboardSummary() {
+    @Override
+    public Map<String, Object> loadDashboardKpis() {
         Integer totalLeads = jdbc.queryForObject("SELECT COUNT(*) FROM leads", Integer.class);
         Integer openLeads = jdbc.queryForObject("SELECT COUNT(*) FROM leads WHERE converted = FALSE AND status <> 'DISQUALIFIED'", Integer.class);
         Integer convertedLeads = jdbc.queryForObject("SELECT COUNT(*) FROM leads WHERE converted = TRUE", Integer.class);
@@ -52,8 +50,12 @@ public class ReportService {
         kpis.put("weightedPipeline", weightedPipeline != null ? weightedPipeline : BigDecimal.ZERO);
         kpis.put("wonValue", wonValue != null ? wonValue : BigDecimal.ZERO);
         kpis.put("plannedActivities", plannedActivities != null ? plannedActivities : 0);
+        return kpis;
+    }
 
-        List<Map<String, Object>> stageBreakdown = jdbc.queryForList(
+    @Override
+    public List<Map<String, Object>> loadStageBreakdown() {
+        return jdbc.queryForList(
                 "SELECT ps.code, ps.name, ps.color, ps.probability, ps.sort_order AS \"sortOrder\", " +
                         "       COUNT(o.id) AS count, COALESCE(SUM(o.amount), 0) AS value " +
                         "FROM pipeline_stages ps " +
@@ -61,21 +63,19 @@ public class ReportService {
                         "GROUP BY ps.code, ps.name, ps.color, ps.probability, ps.sort_order " +
                         "ORDER BY ps.sort_order"
         );
+    }
 
-        List<Map<String, Object>> recentAudit = jdbc.queryForList(
+    @Override
+    public List<Map<String, Object>> loadRecentAudit(int limit) {
+        return jdbc.queryForList(
                 "SELECT username, action, entity_name AS \"entityName\", record_id AS \"recordId\", created_at AS \"createdAt\" " +
-                        "FROM app_audit_log ORDER BY created_at DESC LIMIT 10"
-        );
-
-        return Map.of(
-                "kpis", kpis,
-                "stageBreakdown", stageBreakdown,
-                "recentAudit", recentAudit
+                        "FROM app_audit_log ORDER BY created_at DESC LIMIT ?",
+                limit
         );
     }
 
-    @SuppressWarnings("unchecked")
-    public Map<String, Object> runReport(String reportCode) {
+    @Override
+    public Optional<Map<String, Object>> findReportDefinition(String reportCode) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT report_code AS \"reportCode\", name, description, entity_name AS \"entityName\", " +
                         "       chart_type AS \"chartType\", group_by_field AS \"groupByField\", " +
@@ -83,46 +83,18 @@ public class ReportService {
                         "FROM meta_reports WHERE report_code = ?",
                 reportCode
         );
-        if (rows.isEmpty()) throw ApiException.notFound("Report '" + reportCode + "' nebyl nalezen.");
-        Map<String, Object> def = rows.get(0);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
 
-        String entityName = String.valueOf(def.get("entityName"));
-        Map<String, Object> bundle = meta.getEntityBundle(entityName);
-        String table = deployer.sanitizeIdent(String.valueOf(bundle.get("tableName")), "tableName");
-        Set<String> allowedCols = new HashSet<>();
-        for (Map<String, Object> f : (List<Map<String, Object>>) bundle.get("fields")) {
-            allowedCols.add(deployer.sanitizeIdent(String.valueOf(f.get("columnName")), "columnName"));
+    @Override
+    public List<Map<String, Object>> executeAggregation(String table, String groupByColumn, String aggExpression) {
+        if (groupByColumn == null || groupByColumn.isBlank()) {
+            return jdbc.queryForList("SELECT 'Celkem' AS label, " + aggExpression + " AS value FROM " + table);
         }
-
-        String groupBy = def.get("groupByField") != null ? String.valueOf(def.get("groupByField")) : "";
-        if (!groupBy.isBlank() && !allowedCols.contains(groupBy)) {
-            throw ApiException.badRequest("Neplatné pole pro seskupení: " + groupBy);
-        }
-
-        String metricType = String.valueOf(def.getOrDefault("metricType", "COUNT")).toUpperCase();
-        String metricField = def.get("metricField") != null ? String.valueOf(def.get("metricField")) : "";
-        String aggExpr;
-        if ("SUM".equals(metricType) && allowedCols.contains(metricField)) {
-            aggExpr = "COALESCE(SUM(" + metricField + "), 0)";
-        } else if ("AVG".equals(metricType) && allowedCols.contains(metricField)) {
-            aggExpr = "COALESCE(AVG(" + metricField + "), 0)";
-        } else {
-            aggExpr = "COUNT(*)";
-        }
-
-        List<Map<String, Object>> series;
-        if (groupBy.isBlank()) {
-            series = jdbc.queryForList("SELECT 'Celkem' AS label, " + aggExpr + " AS value FROM " + table);
-        } else {
-            series = jdbc.queryForList(
-                    "SELECT COALESCE(CAST(" + groupBy + " AS TEXT), '(prázdné)') AS label, " +
-                            aggExpr + " AS value " +
-                            "FROM " + table + " GROUP BY " + groupBy + " ORDER BY value DESC"
-            );
-        }
-
-        Map<String, Object> out = new LinkedHashMap<>(def);
-        out.put("series", series);
-        return out;
+        return jdbc.queryForList(
+                "SELECT COALESCE(CAST(" + groupByColumn + " AS TEXT), '(prázdné)') AS label, " +
+                        aggExpression + " AS value " +
+                        "FROM " + table + " GROUP BY " + groupByColumn + " ORDER BY value DESC"
+        );
     }
 }

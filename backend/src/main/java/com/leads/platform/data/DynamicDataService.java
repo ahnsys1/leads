@@ -3,9 +3,10 @@ package com.leads.platform.data;
 import com.leads.platform.auth.PermissionService;
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
+import com.leads.platform.common.events.RecordChangedEvent;
 import com.leads.platform.metadata.service.MetadataService;
 import com.leads.platform.metadata.service.SchemaDeployerService;
-import com.leads.platform.workflow.WorkflowEngineService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,20 +24,20 @@ public class DynamicDataService {
     private final JdbcTemplate jdbc;
     private final MetadataService meta;
     private final SchemaDeployerService deployer;
-    private final WorkflowEngineService workflows;
+    private final ApplicationEventPublisher events;
     private final AuditLogService audit;
     private final PermissionService perms;
 
     public DynamicDataService(JdbcTemplate jdbc,
                               MetadataService meta,
                               SchemaDeployerService deployer,
-                              WorkflowEngineService workflows,
+                              ApplicationEventPublisher events,
                               AuditLogService audit,
                               PermissionService perms) {
         this.jdbc = jdbc;
         this.meta = meta;
         this.deployer = deployer;
-        this.workflows = workflows;
+        this.events = events;
         this.audit = audit;
         this.perms = perms;
     }
@@ -218,7 +219,7 @@ public class DynamicDataService {
         String recordId = String.valueOf(created.get("id"));
 
         audit.log("CREATE", entityName, recordId, Map.of("table", table));
-        workflows.execute(entityName, "ON_CREATE", recordId, new LinkedHashMap<>(created), table);
+        events.publishEvent(RecordChangedEvent.of(entityName, "ON_CREATE", recordId, new LinkedHashMap<>(created), table));
         return getById(entityName, recordId);
     }
 
@@ -271,11 +272,11 @@ public class DynamicDataService {
         Map<String, Object> updated = getById(entityName, id);
 
         audit.log("UPDATE", entityName, id, Map.of("table", table));
-        workflows.execute(entityName, "ON_UPDATE", id, new LinkedHashMap<>(updated), table);
+        events.publishEvent(RecordChangedEvent.of(entityName, "ON_UPDATE", id, new LinkedHashMap<>(updated), table));
 
         String newStage = updated.get("stage_code") != null ? String.valueOf(updated.get("stage_code")) : null;
         if ("opportunity".equals(entityName) && newStage != null && !newStage.equals(oldStage)) {
-            workflows.execute(entityName, "ON_STAGE_CHANGE", id, new LinkedHashMap<>(updated), table);
+            events.publishEvent(RecordChangedEvent.of(entityName, "ON_STAGE_CHANGE", id, new LinkedHashMap<>(updated), table));
         }
         return getById(entityName, id);
     }
@@ -287,7 +288,7 @@ public class DynamicDataService {
         Map<String, Object> existing = getById(entityName, id);
         jdbc.update("DELETE FROM " + table + " WHERE id = ?::uuid", id);
         audit.log("DELETE", entityName, id, Map.of("table", table));
-        workflows.execute(entityName, "ON_DELETE", id, new LinkedHashMap<>(existing), table);
+        events.publishEvent(RecordChangedEvent.of(entityName, "ON_DELETE", id, new LinkedHashMap<>(existing), table));
         return Map.of("deleted", true, "id", id);
     }
 
