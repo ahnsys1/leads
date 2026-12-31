@@ -1,0 +1,151 @@
+nameOverride: ""
+fullnameOverride: ""
+
+# Použití existujícího Kubernetes Secretu místo generování nového
+existingSecret: ""
+
+postgres:
+  enabled: true
+  image:
+    repository: postgres
+    tag: "17-alpine"
+    pullPolicy: IfNotPresent
+  auth:
+    database: leads_db
+    username: leads
+    password: change-me-in-production
+  external:
+    host: ""
+    port: 5432
+  service:
+    port: 5432
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClassName: ""
+  args:
+    - "-c"
+    - "shared_preload_libraries=pg_stat_statements"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+backend:
+  replicaCount: 2
+  image:
+    repository: leads-backend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  env:
+    jwtSecret: change-this-super-secret-key-for-production-minimum-32-bytes-long
+    jwtExpirationMs: "86400000"
+    corsAllowedOrigins: "http://leads.local,https://leads.local"
+  extraEnv: []
+  probes:
+    readiness:
+      path: /api/health
+      initialDelaySeconds: 20
+      periodSeconds: 10
+    liveness:
+      path: /api/health
+      initialDelaySeconds: 45
+      periodSeconds: 20
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: leads-frontend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 80
+  probes:
+    readiness:
+      path: /
+      initialDelaySeconds: 5
+      periodSeconds: 10
+    liveness:
+      path: /
+      initialDelaySeconds: 15
+      periodSeconds: 20
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+ingress:
+  enabled: true
+  className: nginx
+  host: leads.local
+  annotations: {}
+  tls: []
+  #  - secretName: leads-tls
+  #    hosts:
+  #      - leads.local
+
+# Nastavení Canary deploymentu
+canary:
+  enabled: false
+  # trafficRouting:
+  #   "ingress" -> oddělené Service + NGINX Ingress canary anotace (weight / header / cookie)
+  #   "service" -> sdílená Service, provoz se rozděluje podle poměru replik stable : canary
+  trafficRouting: ingress
+  # Procento provozu směrované na canary (0-100), použito pro trafficRouting: ingress
+  weight: 10
+  # Volitelné směrování podle HTTP hlavičky (např. X-Canary: true)
+  header: ""
+  headerValue: ""
+  # Volitelné směrování podle cookie (např. leads_canary=always)
+  cookie: ""
+  backend:
+    enabled: true
+    replicaCount: 1
+    image:
+      repository: leads-backend
+      tag: "1.1.0-canary"
+      pullPolicy: IfNotPresent
+    extraEnv: []
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+  frontend:
+    enabled: true
+    replicaCount: 1
+    image:
+      repository: leads-frontend
+      tag: "1.1.0-canary"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

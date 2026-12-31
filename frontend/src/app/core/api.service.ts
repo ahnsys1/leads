@@ -263,4 +263,61 @@ export class ApiService {
   updateLeadGroups(leadId: string, groupIds: string[]): Promise<any> {
     return firstValueFrom(this.http.put(`${API_BASE}/leads/${leadId}/groups`, { groupIds }));
   }
+
+  // Opportunity documents (.pdf, .docx, .pptx stored in PostgreSQL)
+  listOpportunityDocuments(opportunityId: string): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/opportunities/${opportunityId}/documents`));
+  }
+  uploadOpportunityDocument(opportunityId: string, file: File, description: string): Promise<any> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('description', description || '');
+    return firstValueFrom(this.http.post<any>(`${API_BASE}/opportunities/${opportunityId}/documents`, formData));
+  }
+  downloadOpportunityDocument(opportunityId: string, documentId: string): Promise<Blob> {
+    return firstValueFrom(this.http.get(`${API_BASE}/opportunities/${opportunityId}/documents/${documentId}/download`, { responseType: 'blob' }));
+  }
+  deleteOpportunityDocument(opportunityId: string, documentId: string): Promise<any> {
+    return firstValueFrom(this.http.delete(`${API_BASE}/opportunities/${opportunityId}/documents/${documentId}`));
+  }
+
+  // Opportunity chat
+  getOpportunityChatStatus(ids: string[]): Promise<Record<string, { opportunityId: string; messageCount: number; unreadCount: number; hasUnread: boolean; lastMessageAt: string | null }>> {
+    if (!ids.length) return Promise.resolve({});
+    const params = new HttpParams().set('ids', ids.join(','));
+    return firstValueFrom(this.http.get<any>(`${API_BASE}/opportunities/chat/status`, { params }));
+  }
+  getOpportunityChatMessages(opportunityId: string, markRead = true): Promise<any[]> {
+    const params = new HttpParams().set('markRead', String(markRead));
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/opportunities/${opportunityId}/chat`, { params }));
+  }
+  postOpportunityChatMessage(opportunityId: string, message: string): Promise<any> {
+    return firstValueFrom(this.http.post<any>(`${API_BASE}/opportunities/${opportunityId}/chat`, { message }));
+  }
+  markOpportunityChatRead(opportunityId: string): Promise<any> {
+    return firstValueFrom(this.http.post<any>(`${API_BASE}/opportunities/${opportunityId}/chat/read`, {}));
+  }
+
+  // Shared multi-thread discussions between lead and opportunity
+  getDiscussionStatus(entityType: 'lead' | 'opportunity', ids: string[]): Promise<Record<string, { entityId: string; discussionCount: number; messageCount: number; unreadCount: number; hasUnread: boolean; lastMessageAt: string | null }>> {
+    if (!ids.length) return Promise.resolve({});
+    const params = new HttpParams().set('ids', ids.join(','));
+    return firstValueFrom(this.http.get<any>(`${API_BASE}/discussions/${entityType}/status`, { params }));
+  }
+  listDiscussions(entityType: 'lead' | 'opportunity', entityId: string): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/discussions/${entityType}/${entityId}`));
+  }
+  createDiscussion(entityType: 'lead' | 'opportunity', entityId: string, title: string, message?: string): Promise<any> {
+    return firstValueFrom(this.http.post<any>(`${API_BASE}/discussions/${entityType}/${entityId}`, { title, message: message || '' }));
+  }
+  getDiscussionMessages(discussionId: string, markRead = true): Promise<any[]> {
+    const params = new HttpParams().set('markRead', String(markRead));
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/discussions/threads/${discussionId}/messages`, { params }));
+  }
+  postDiscussionMessage(discussionId: string, message: string): Promise<any> {
+    return firstValueFrom(this.http.post<any>(`${API_BASE}/discussions/threads/${discussionId}/messages`, { message }));
+  }
+  markDiscussionRead(discussionId: string): Promise<any> {
+    return firstValueFrom(this.http.post<any>(`${API_BASE}/discussions/threads/${discussionId}/read`, {}));
+  }
 }

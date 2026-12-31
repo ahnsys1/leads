@@ -78,6 +78,10 @@ a:hover { text-decoration: underline; }
 .btn-success:hover:not(:disabled) { filter: brightness(0.92); }
 .btn-danger { background: var(--danger-soft); border-color: #fecaca; color: var(--danger); }
 .btn-danger:hover:not(:disabled) { background: #fee2e2; }
+.btn-chat-blue { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-chat-blue:hover:not(:disabled) { background: var(--primary-hover); }
+.btn-chat-red { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-chat-red:hover:not(:disabled) { background: #b91c1c; }
 .btn-sm { padding: 5px 10px; font-size: 12px; }
 
 .form-grid { display: grid; gap: 14px; }

@@ -1,6 +1,10 @@
 spring:
   application:
     name: leads-platform
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 30MB
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/leads_db}
     username: ${DB_USERNAME:leads}

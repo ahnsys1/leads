@@ -1,17 +1,21 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { DiscussionSocketService } from '../../core/discussion-socket.service';
 import { MetaEntityBundle, MetaField, MetaForm, MetaRelation, MetaValidationRule } from '../../core/models';
 import { ManyToManyPickerComponent } from '../../shared/many-to-many-picker.component';
+import { OpportunityDocumentsComponent } from '../../shared/opportunity-documents.component';
+import { OpportunityChatModalComponent } from '../../shared/opportunity-chat-modal.component';
 import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../shared/table-sort';
 
 @Component({
   selector: 'app-entity-form',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, ManyToManyPickerComponent],
+  imports: [CommonModule, RouterModule, FormsModule, ManyToManyPickerComponent, OpportunityDocumentsComponent, OpportunityChatModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -25,6 +29,18 @@ import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../share
       </div>
       <div class="toolbar">
         <a [routerLink]="['/data', entityName()]" class="btn">← Zpět na seznam</a>
+        @if (!isNew() && (entityName() === 'opportunity' || entityName() === 'lead')) {
+          <button type="button"
+                  class="btn"
+                  [class.btn-chat-blue]="!chatHasUnread()"
+                  [class.btn-chat-red]="chatHasUnread()"
+                  (click)="openChat()">
+            💬 Diskuze
+            @if (chatUnreadCount() > 0) {
+              <span>({{ chatUnreadCount() }})</span>
+            }
+          </button>
+        }
         @if (!isNew() && entityName() === 'lead' && !model()['converted'] && auth.can('opportunities', 'create')) {
           <button class="btn btn-success" (click)="convertLead()">Převést na Firmu + Kontakt + Příležitost</button>
         }
@@ -127,6 +143,13 @@ import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../share
         }
       </form>
 
+      @if (!isNew() && entityName() === 'opportunity') {
+        <app-opportunity-documents
+          [opportunityId]="recordId()"
+          [canEdit]="canEdit()">
+        </app-opportunity-documents>
+      }
+
       @if (!isNew() && manyToManyRelations().length > 0) {
         @for (rel of manyToManyRelations(); track rel.name) {
           <app-many-to-many-picker
@@ -192,6 +215,16 @@ import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../share
         </div>
       }
     }
+
+    @if (chatOpen() && !isNew() && (entityName() === 'opportunity' || entityName() === 'lead')) {
+      <app-opportunity-chat-modal
+        [entityType]="entityName() === 'lead' ? 'lead' : 'opportunity'"
+        [entityId]="recordId()"
+        [entityName]="model()['name'] || model()['title'] || recordId()"
+        (statusChanged)="onChatRead()"
+        (close)="closeChat()">
+      </app-opportunity-chat-modal>
+    }
   `,
   styles: [`
     .checkbox-row { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; padding-top: 6px; cursor: pointer; }
@@ -201,7 +234,7 @@ import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../share
     .ml-1 { margin-left: 4px; }
   `]
 })
-export class EntityFormComponent implements OnInit {
+export class EntityFormComponent implements OnInit, OnDestroy {
   entityName = signal('');
   recordId = signal('new');
   isNew = signal(true);
@@ -223,6 +256,10 @@ export class EntityFormComponent implements OnInit {
   saving = signal(false);
   error = signal('');
   message = signal('');
+  chatOpen = signal(false);
+  chatHasUnread = signal(false);
+  chatUnreadCount = signal(0);
+  private wsSub: Subscription | null = null;
 
   ind(col: string): string { return sortIndicator(this.relatedSort(), col); }
   sortRelated(col: string): void { this.relatedSort.set(toggleSort(this.relatedSort(), col)); }
@@ -231,7 +268,8 @@ export class EntityFormComponent implements OnInit {
     private route: ActivatedRoute,
     private router: Router,
     private api: ApiService,
-    public auth: AuthService
+    public auth: AuthService,
+    private socket: DiscussionSocketService
   ) {}
 
   ngOnInit(): void {
@@ -245,7 +283,59 @@ export class EntityFormComponent implements OnInit {
       this.error.set('');
       this.message.set('');
       await this.loadAll(name, id);
+      this.setupChatPolling();
     });
+  }
+
+  ngOnDestroy(): void {
+    this.stopChatPolling();
+  }
+
+  openChat(): void {
+    this.chatOpen.set(true);
+  }
+
+  closeChat(): void {
+    this.chatOpen.set(false);
+    void this.refreshChatStatus();
+  }
+
+  onChatRead(): void {
+    void this.refreshChatStatus();
+  }
+
+  private setupChatPolling(): void {
+    this.stopChatPolling();
+    this.chatHasUnread.set(false);
+    this.chatUnreadCount.set(0);
+    if (!this.isNew() && (this.entityName() === 'opportunity' || this.entityName() === 'lead')) {
+      void this.refreshChatStatus();
+      this.socket.connect();
+      this.wsSub = this.socket.events$.subscribe(() => {
+        void this.refreshChatStatus();
+      });
+    }
+  }
+
+  private stopChatPolling(): void {
+    if (this.wsSub) {
+      this.wsSub.unsubscribe();
+      this.wsSub = null;
+      this.socket.disconnect();
+    }
+  }
+
+  private async refreshChatStatus(): Promise<void> {
+    const entity = this.entityName();
+    if (this.isNew() || (entity !== 'opportunity' && entity !== 'lead') || !this.recordId()) return;
+    try {
+      const statusMap = await this.api.getDiscussionStatus(entity, [this.recordId()]);
+      const st = statusMap[this.recordId()];
+      this.chatHasUnread.set(!!st?.hasUnread);
+      this.chatUnreadCount.set(Number(st?.unreadCount || 0));
+    } catch {
+      // Ignore transient poll errors
+    }
   }
 
   private async loadAll(name: string, id: string): Promise<void> {

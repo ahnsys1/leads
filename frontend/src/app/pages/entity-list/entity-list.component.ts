@@ -1,17 +1,20 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { DiscussionSocketService } from '../../core/discussion-socket.service';
 import { MetaEntityBundle, MetaField } from '../../core/models';
 import { TranslatePipe } from '../../shared/translate.pipe';
 import { TableSortState, sortIndicator, toggleSort } from '../../shared/table-sort';
+import { OpportunityChatModalComponent } from '../../shared/opportunity-chat-modal.component';
 
 @Component({
   selector: 'app-entity-list',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, TranslatePipe],
+  imports: [CommonModule, RouterModule, FormsModule, TranslatePipe, OpportunityChatModalComponent],
   template: `
     <div class="page-header">
       <div>
@@ -94,6 +97,18 @@ import { TableSortState, sortIndicator, toggleSort } from '../../shared/table-so
                 }
                 <td class="text-right">
                   <div class="flex gap-2" style="justify-content:flex-end">
+                    @if (entityName() === 'opportunity' || entityName() === 'lead') {
+                      <button type="button"
+                              class="btn btn-sm"
+                              [class.btn-chat-blue]="!hasUnreadChat(row.id)"
+                              [class.btn-chat-red]="hasUnreadChat(row.id)"
+                              (click)="openChat(row)">
+                        💬 Diskuze
+                        @if (unreadChatCount(row.id) > 0) {
+                          <span>({{ unreadChatCount(row.id) }})</span>
+                        }
+                      </button>
+                    }
                     <a class="btn btn-sm" [routerLink]="['/data', entityName(), row.id]">{{ 'common.detail' | t:'Detail' }}</a>
                     @if (cfg().showDeleteButton !== false && auth.can(entity()?.moduleCode, 'delete')) {
                       <button class="btn btn-sm btn-danger" (click)="remove(row)">{{ 'common.delete' | t:'Smazat' }}</button>
@@ -116,6 +131,16 @@ import { TableSortState, sortIndicator, toggleSort } from '../../shared/table-so
         </div>
       </div>
     </div>
+
+    @if (activeChatTarget(); as target) {
+      <app-opportunity-chat-modal
+        [entityType]="target.type"
+        [entityId]="target.id"
+        [entityName]="target.name"
+        (statusChanged)="onChatRead($event)"
+        (close)="closeChat()">
+      </app-opportunity-chat-modal>
+    }
   `,
   styles: [`
     .search-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -143,7 +168,7 @@ import { TableSortState, sortIndicator, toggleSort } from '../../shared/table-so
     }
   `]
 })
-export class EntityListComponent implements OnInit {
+export class EntityListComponent implements OnInit, OnDestroy {
   entityName = signal('');
   entity = signal<MetaEntityBundle | null>(null);
   screen = signal<any>(null);
@@ -157,8 +182,11 @@ export class EntityListComponent implements OnInit {
   search = '';
   error = signal('');
   sortState = signal<TableSortState | null>(null);
+  chatStatusMap = signal<Record<string, { unreadCount: number; hasUnread: boolean }>>({});
+  activeChatTarget = signal<{ type: 'lead' | 'opportunity'; id: string; name: string } | null>(null);
+  private wsSub: Subscription | null = null;
 
-  constructor(private route: ActivatedRoute, private api: ApiService, public auth: AuthService) {}
+  constructor(private route: ActivatedRoute, private api: ApiService, public auth: AuthService, private socket: DiscussionSocketService) {}
 
   cfg(): any {
     return this.screen()?.config ?? {};
@@ -172,7 +200,70 @@ export class EntityListComponent implements OnInit {
       this.selectedSearchFields.set(new Set());
       await this.loadEntity(name);
       await this.reload(0);
+      this.setupChatPolling();
     });
+  }
+
+  ngOnDestroy(): void {
+    this.stopChatPolling();
+  }
+
+  hasUnreadChat(id: string): boolean {
+    return !!this.chatStatusMap()[id]?.hasUnread;
+  }
+
+  unreadChatCount(id: string): number {
+    return Number(this.chatStatusMap()[id]?.unreadCount || 0);
+  }
+
+  openChat(row: any): void {
+    const type: 'lead' | 'opportunity' = this.entityName() === 'lead' ? 'lead' : 'opportunity';
+    this.activeChatTarget.set({ type, id: String(row.id), name: String(row.name || row.title || row.id) });
+  }
+
+  closeChat(): void {
+    this.activeChatTarget.set(null);
+    void this.refreshChatStatuses();
+  }
+
+  onChatRead(_entityId: string): void {
+    void this.refreshChatStatuses();
+  }
+
+  private setupChatPolling(): void {
+    this.stopChatPolling();
+    this.chatStatusMap.set({});
+    if (this.entityName() === 'opportunity' || this.entityName() === 'lead') {
+      void this.refreshChatStatuses();
+      this.socket.connect();
+      this.wsSub = this.socket.events$.subscribe(() => {
+        void this.refreshChatStatuses();
+      });
+    }
+  }
+
+  private stopChatPolling(): void {
+    if (this.wsSub) {
+      this.wsSub.unsubscribe();
+      this.wsSub = null;
+      this.socket.disconnect();
+    }
+  }
+
+  private async refreshChatStatuses(): Promise<void> {
+    const entity = this.entityName();
+    if (entity !== 'opportunity' && entity !== 'lead') return;
+    const ids = this.rows().map(r => String(r.id)).filter(Boolean);
+    if (!ids.length) {
+      this.chatStatusMap.set({});
+      return;
+    }
+    try {
+      const map = await this.api.getDiscussionStatus(entity, ids);
+      this.chatStatusMap.set(map);
+    } catch {
+      // Ignore transient poll errors
+    }
   }
 
   async loadEntity(name: string): Promise<void> {
@@ -247,6 +338,9 @@ export class EntityListComponent implements OnInit {
       });
       this.rows.set(res.content);
       this.total.set(res.totalElements);
+      if (this.entityName() === 'opportunity' || this.entityName() === 'lead') {
+        void this.refreshChatStatuses();
+      }
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Nepodařilo se načíst záznamy.');
     }

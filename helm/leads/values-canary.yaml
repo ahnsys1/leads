@@ -1,0 +1,19 @@
+# Ukázkový soubor pro aktivaci Canary deploymentu:
+# helm upgrade --install leads ./helm/leads -f ./helm/leads/values-canary.yaml
+
+canary:
+  enabled: true
+  trafficRouting: ingress
+  weight: 20
+  header: "X-Canary"
+  headerValue: "always"
+  backend:
+    enabled: true
+    replicaCount: 1
+    image:
+      tag: "1.1.0-canary"
+  frontend:
+    enabled: true
+    replicaCount: 1
+    image:
+      tag: "1.1.0-canary"
