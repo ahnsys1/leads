@@ -32,18 +32,51 @@ public class JdbcPermissionRepository implements PermissionRepository {
     }
 
     @Override
-    public boolean canAccessLead(String leadId, String username, String visibilitySql) {
+    public String leadVisibilitySql(String tableAlias) {
+        return "(" + tableAlias + ".owner_username = ? OR EXISTS (" +
+                "  SELECT 1 FROM lead_groups lg " +
+                "  JOIN group_members gm ON gm.group_id = lg.group_id " +
+                "  JOIN app_users u ON u.id = gm.user_id " +
+                "  WHERE lg.lead_id = " + tableAlias + ".id " +
+                "    AND u.username = ? AND u.active = TRUE" +
+                "))";
+    }
+
+    @Override
+    public String opportunityVisibilitySql(String tableAlias) {
+        return "(" +
+                "UPPER(COALESCE(" + tableAlias + ".stage_code, '')) = 'NEW' " +
+                "OR " + tableAlias + ".owner_username = ? " +
+                "OR EXISTS (" +
+                "  SELECT 1 FROM opportunity_groups og " +
+                "  JOIN group_members gm ON gm.group_id = og.group_id " +
+                "  JOIN app_users u ON u.id = gm.user_id " +
+                "  WHERE og.opportunity_id = " + tableAlias + ".id " +
+                "    AND u.username = ? AND u.active = TRUE" +
+                ") " +
+                "OR (" + tableAlias + ".source_lead_id IS NOT NULL AND EXISTS (" +
+                "  SELECT 1 FROM lead_groups lg " +
+                "  JOIN group_members gm ON gm.group_id = lg.group_id " +
+                "  JOIN app_users u ON u.id = gm.user_id " +
+                "  WHERE lg.lead_id = " + tableAlias + ".source_lead_id " +
+                "    AND u.username = ? AND u.active = TRUE" +
+                "))" +
+                ")";
+    }
+
+    @Override
+    public boolean canAccessLead(String leadId, String username) {
         Boolean allowed = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM leads l WHERE l.id = ?::uuid AND " + visibilitySql + ")",
+                "SELECT EXISTS (SELECT 1 FROM leads l WHERE l.id = ?::uuid AND " + leadVisibilitySql("l") + ")",
                 Boolean.class, leadId, username, username
         );
         return Boolean.TRUE.equals(allowed);
     }
 
     @Override
-    public boolean canAccessOpportunity(String opportunityId, String username, String visibilitySql) {
+    public boolean canAccessOpportunity(String opportunityId, String username) {
         Boolean allowed = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM opportunities o WHERE o.id = ?::uuid AND " + visibilitySql + ")",
+                "SELECT EXISTS (SELECT 1 FROM opportunities o WHERE o.id = ?::uuid AND " + opportunityVisibilitySql("o") + ")",
                 Boolean.class, opportunityId, username, username, username
         );
         return Boolean.TRUE.equals(allowed);

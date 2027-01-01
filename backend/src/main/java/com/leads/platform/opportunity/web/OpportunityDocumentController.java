@@ -1,7 +1,10 @@
 package com.leads.platform.opportunity.web;
 
+import com.leads.platform.common.ApiException;
 import com.leads.platform.opportunity.application.OpportunityDocumentApplicationService;
 import com.leads.platform.opportunity.domain.DocumentDownload;
+import com.leads.platform.opportunity.domain.OpportunityDocumentMetadata;
+import com.leads.platform.opportunity.domain.UploadDocumentCommand;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -9,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -23,15 +27,27 @@ public class OpportunityDocumentController {
     }
 
     @GetMapping("/{opportunityId}/documents")
-    public List<Map<String, Object>> listDocuments(@PathVariable String opportunityId) {
+    public List<OpportunityDocumentMetadata> listDocuments(@PathVariable String opportunityId) {
         return service.listDocuments(opportunityId);
     }
 
     @PostMapping(value = "/{opportunityId}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Map<String, Object> uploadDocument(@PathVariable String opportunityId,
-                                              @RequestParam("file") MultipartFile file,
-                                              @RequestParam(value = "description", required = false) String description) {
-        return service.uploadDocument(opportunityId, file, description);
+    public OpportunityDocumentMetadata uploadDocument(@PathVariable String opportunityId,
+                                                      @RequestParam("file") MultipartFile file,
+                                                      @RequestParam(value = "description", required = false) String description) {
+        if (file == null) {
+            throw ApiException.badRequest("Vyberte neprázdný soubor (.pdf, .docx nebo .pptx).");
+        }
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException ex) {
+            throw ApiException.badRequest("Nepodařilo se načíst obsah nahraného souboru.");
+        }
+        UploadDocumentCommand command = new UploadDocumentCommand(
+                file.getOriginalFilename(), file.getSize(), bytes, description
+        );
+        return service.uploadDocument(opportunityId, command);
     }
 
     @GetMapping("/{opportunityId}/documents/{documentId}/download")

@@ -6,9 +6,13 @@ import java.util.Map;
 public interface PermissionRepository {
     boolean hasModulePermission(String username, String moduleCode, String permissionColumn);
 
-    boolean canAccessLead(String leadId, String username, String visibilitySql);
+    boolean canAccessLead(String leadId, String username);
 
-    boolean canAccessOpportunity(String opportunityId, String username, String visibilitySql);
+    boolean canAccessOpportunity(String opportunityId, String username);
+
+    String leadVisibilitySql(String tableAlias);
+
+    String opportunityVisibilitySql(String tableAlias);
 
     List<Map<String, Object>> findUserModulesWithPermissions(String username);
 

@@ -58,25 +58,14 @@ public class PermissionService {
         return isAdmin() || "system".equals(AuditLogService.currentUsername());
     }
 
-    /**
-     * SQL predicate restricting lead rows to those owned by the current user
-     * or assigned to a group the current user belongs to.
-     * Binds 2 positional parameters: (username, username).
-     */
     public String leadVisibilitySql(String tableAlias) {
-        return "(" + tableAlias + ".owner_username = ? OR EXISTS (" +
-                "  SELECT 1 FROM lead_groups lg " +
-                "  JOIN group_members gm ON gm.group_id = lg.group_id " +
-                "  JOIN app_users u ON u.id = gm.user_id " +
-                "  WHERE lg.lead_id = " + tableAlias + ".id " +
-                "    AND u.username = ? AND u.active = TRUE" +
-                "))";
+        return permissions.leadVisibilitySql(tableAlias);
     }
 
     public boolean canAccessLead(String leadId) {
         if (canSeeAllLeads()) return true;
         String username = AuditLogService.currentUsername();
-        return permissions.canAccessLead(leadId, username, leadVisibilitySql("l"));
+        return permissions.canAccessLead(leadId, username);
     }
 
     public void requireLeadAccess(String leadId) {
@@ -91,39 +80,14 @@ public class PermissionService {
         return isAdmin() || "system".equals(AuditLogService.currentUsername());
     }
 
-    /**
-     * SQL predicate restricting opportunity rows to:
-     * - stage_code = 'NEW' (visible to all groups)
-     * - owned by current user
-     * - assigned directly to a group the current user belongs to (opportunity_groups)
-     * - inherited from source lead's groups (lead_groups)
-     * Binds 3 positional parameters: (username, username, username).
-     */
     public String opportunityVisibilitySql(String tableAlias) {
-        return "(" +
-                "UPPER(COALESCE(" + tableAlias + ".stage_code, '')) = 'NEW' " +
-                "OR " + tableAlias + ".owner_username = ? " +
-                "OR EXISTS (" +
-                "  SELECT 1 FROM opportunity_groups og " +
-                "  JOIN group_members gm ON gm.group_id = og.group_id " +
-                "  JOIN app_users u ON u.id = gm.user_id " +
-                "  WHERE og.opportunity_id = " + tableAlias + ".id " +
-                "    AND u.username = ? AND u.active = TRUE" +
-                ") " +
-                "OR (" + tableAlias + ".source_lead_id IS NOT NULL AND EXISTS (" +
-                "  SELECT 1 FROM lead_groups lg " +
-                "  JOIN group_members gm ON gm.group_id = lg.group_id " +
-                "  JOIN app_users u ON u.id = gm.user_id " +
-                "  WHERE lg.lead_id = " + tableAlias + ".source_lead_id " +
-                "    AND u.username = ? AND u.active = TRUE" +
-                "))" +
-                ")";
+        return permissions.opportunityVisibilitySql(tableAlias);
     }
 
     public boolean canAccessOpportunity(String opportunityId) {
         if (canSeeAllOpportunities()) return true;
         String username = AuditLogService.currentUsername();
-        return permissions.canAccessOpportunity(opportunityId, username, opportunityVisibilitySql("o"));
+        return permissions.canAccessOpportunity(opportunityId, username);
     }
 
     public void requireOpportunityAccess(String opportunityId) {

@@ -1,12 +1,15 @@
 package com.leads.platform.opportunity.infrastructure;
 
 import com.leads.platform.opportunity.domain.DocumentDownload;
+import com.leads.platform.opportunity.domain.OpportunityDocumentMetadata;
 import com.leads.platform.opportunity.domain.OpportunityDocumentRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,8 +31,8 @@ public class JdbcOpportunityDocumentRepository implements OpportunityDocumentRep
     }
 
     @Override
-    public List<Map<String, Object>> findDocuments(UUID opportunityId) {
-        return jdbc.queryForList(
+    public List<OpportunityDocumentMetadata> findDocuments(UUID opportunityId) {
+        return jdbc.query(
                 "SELECT id::text, opportunity_id::text AS \"opportunityId\", file_name AS \"fileName\", " +
                         "       content_type AS \"contentType\", file_extension AS \"fileExtension\", " +
                         "       file_size AS \"fileSize\", description, uploaded_by AS \"uploadedBy\", " +
@@ -37,6 +40,7 @@ public class JdbcOpportunityDocumentRepository implements OpportunityDocumentRep
                         "FROM opportunity_documents " +
                         "WHERE opportunity_id = ? " +
                         "ORDER BY uploaded_at DESC",
+                JdbcOpportunityDocumentRepository::mapMetadata,
                 opportunityId
         );
     }
@@ -60,14 +64,30 @@ public class JdbcOpportunityDocumentRepository implements OpportunityDocumentRep
     }
 
     @Override
-    public Map<String, Object> findDocumentMetadata(UUID documentId) {
-        return jdbc.queryForMap(
+    public OpportunityDocumentMetadata findDocumentMetadata(UUID documentId) {
+        return jdbc.queryForObject(
                 "SELECT id::text, opportunity_id::text AS \"opportunityId\", file_name AS \"fileName\", " +
                         "       content_type AS \"contentType\", file_extension AS \"fileExtension\", " +
                         "       file_size AS \"fileSize\", description, uploaded_by AS \"uploadedBy\", " +
                         "       uploaded_at AS \"uploadedAt\" " +
                         "FROM opportunity_documents WHERE id = ?",
+                JdbcOpportunityDocumentRepository::mapMetadata,
                 documentId
+        );
+    }
+
+    private static OpportunityDocumentMetadata mapMetadata(ResultSet rs, int rowNum) throws SQLException {
+        Timestamp ts = rs.getTimestamp("uploadedAt");
+        return new OpportunityDocumentMetadata(
+                rs.getString("id"),
+                rs.getString("opportunityId"),
+                rs.getString("fileName"),
+                rs.getString("contentType"),
+                rs.getString("fileExtension"),
+                rs.getLong("fileSize"),
+                rs.getString("description"),
+                rs.getString("uploadedBy"),
+                ts != null ? ts.toInstant() : null
         );
     }
 

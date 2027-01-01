@@ -4,12 +4,12 @@ import com.leads.platform.auth.application.PermissionService;
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
 import com.leads.platform.opportunity.domain.DocumentDownload;
+import com.leads.platform.opportunity.domain.OpportunityDocumentMetadata;
 import com.leads.platform.opportunity.domain.OpportunityDocumentRepository;
+import com.leads.platform.opportunity.domain.UploadDocumentCommand;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,7 +40,7 @@ public class OpportunityDocumentApplicationService {
         this.audit = audit;
     }
 
-    public List<Map<String, Object>> listDocuments(String opportunityId) {
+    public List<OpportunityDocumentMetadata> listDocuments(String opportunityId) {
         perms.require(MODULE, PermissionService.Action.READ);
         UUID oppId = parseUuid(opportunityId, "opportunityId");
         requireOpportunityExists(oppId);
@@ -49,20 +49,20 @@ public class OpportunityDocumentApplicationService {
     }
 
     @Transactional
-    public Map<String, Object> uploadDocument(String opportunityId, MultipartFile file, String description) {
+    public OpportunityDocumentMetadata uploadDocument(String opportunityId, UploadDocumentCommand command) {
         perms.require(MODULE, PermissionService.Action.UPDATE);
         UUID oppId = parseUuid(opportunityId, "opportunityId");
         requireOpportunityExists(oppId);
         perms.requireOpportunityAccess(opportunityId);
 
-        if (file == null || file.isEmpty()) {
+        if (command == null || command.data() == null || command.data().length == 0 || command.fileSize() <= 0) {
             throw ApiException.badRequest("Vyberte neprázdný soubor (.pdf, .docx nebo .pptx).");
         }
-        if (file.getSize() > MAX_FILE_SIZE_BYTES) {
+        if (command.fileSize() > MAX_FILE_SIZE_BYTES || command.data().length > MAX_FILE_SIZE_BYTES) {
             throw ApiException.badRequest("Maximální velikost souboru je 25 MB.");
         }
 
-        String originalName = sanitizeFileName(file.getOriginalFilename());
+        String originalName = sanitizeFileName(command.fileName());
         String ext = extractExtension(originalName);
         if (!ALLOWED_EXTENSIONS.contains(ext)) {
             throw ApiException.badRequest("Povoleny jsou pouze soubory typu .pdf, .docx a .pptx.");
@@ -70,14 +70,8 @@ public class OpportunityDocumentApplicationService {
 
         String contentType = EXTENSION_CONTENT_TYPES.getOrDefault(ext, "application/octet-stream");
         String username = AuditLogService.currentUsername();
-        String desc = description == null ? "" : description.trim();
-
-        byte[] bytes;
-        try {
-            bytes = file.getBytes();
-        } catch (IOException ex) {
-            throw ApiException.badRequest("Nepodařilo se načíst obsah nahraného souboru.");
-        }
+        String desc = command.description() == null ? "" : command.description().trim();
+        byte[] bytes = command.data();
 
         UUID docId = documents.insertDocument(oppId, originalName, contentType, ext, bytes.length, desc, bytes, username);
         audit.log("UPLOAD_OPPORTUNITY_DOCUMENT", "opportunity_documents", String.valueOf(docId),

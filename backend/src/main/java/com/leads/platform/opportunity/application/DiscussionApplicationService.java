@@ -5,14 +5,17 @@ import com.leads.platform.auth.domain.UserAccount;
 import com.leads.platform.auth.domain.UserRepository;
 import com.leads.platform.common.ApiException;
 import com.leads.platform.common.AuditLogService;
+import com.leads.platform.opportunity.domain.DiscussionEntityStatus;
 import com.leads.platform.opportunity.domain.DiscussionEntityType;
 import com.leads.platform.opportunity.domain.DiscussionEvent;
 import com.leads.platform.opportunity.domain.DiscussionEventPublisher;
+import com.leads.platform.opportunity.domain.DiscussionMessage;
+import com.leads.platform.opportunity.domain.DiscussionRefs;
 import com.leads.platform.opportunity.domain.DiscussionRepository;
+import com.leads.platform.opportunity.domain.DiscussionSummary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,11 +42,11 @@ public class DiscussionApplicationService {
         this.eventPublisher = eventPublisher;
     }
 
-    public Map<String, Map<String, Object>> getStatus(String entityType, List<String> entityIds) {
+    public Map<String, DiscussionEntityStatus> getStatus(String entityType, List<String> entityIds) {
         DiscussionEntityType type = DiscussionEntityType.parse(entityType);
         requireEntityRead(type);
 
-        Map<String, Map<String, Object>> result = new LinkedHashMap<>();
+        Map<String, DiscussionEntityStatus> result = new LinkedHashMap<>();
         if (entityIds == null || entityIds.isEmpty()) {
             return result;
         }
@@ -56,31 +59,26 @@ public class DiscussionApplicationService {
                 .toList();
 
         for (UUID id : parsedIds) {
-            List<Map<String, Object>> threads = discussions.findDiscussionsForEntity(type, id, username);
+            List<DiscussionSummary> threads = discussions.findDiscussionsForEntity(type, id, username);
             long msgCount = 0;
             long unreadCount = 0;
             Instant lastAt = null;
-            for (Map<String, Object> t : threads) {
-                msgCount += ((Number) t.get("messageCount")).longValue();
-                unreadCount += ((Number) t.get("unreadCount")).longValue();
-                Instant tAt = toInstant(t.get("lastMessageAt"));
+            for (DiscussionSummary t : threads) {
+                msgCount += t.messageCount();
+                unreadCount += t.unreadCount();
+                Instant tAt = t.lastMessageAt();
                 if (tAt != null && (lastAt == null || tAt.isAfter(lastAt))) {
                     lastAt = tAt;
                 }
             }
-            Map<String, Object> status = new LinkedHashMap<>();
-            status.put("entityId", id.toString());
-            status.put("discussionCount", (long) threads.size());
-            status.put("messageCount", msgCount);
-            status.put("unreadCount", unreadCount);
-            status.put("hasUnread", unreadCount > 0);
-            status.put("lastMessageAt", lastAt);
-            result.put(id.toString(), status);
+            result.put(id.toString(), new DiscussionEntityStatus(
+                    id.toString(), threads.size(), msgCount, unreadCount, unreadCount > 0, lastAt
+            ));
         }
         return result;
     }
 
-    public List<Map<String, Object>> listDiscussions(String entityType, String entityId) {
+    public List<DiscussionSummary> listDiscussions(String entityType, String entityId) {
         DiscussionEntityType type = DiscussionEntityType.parse(entityType);
         requireEntityRead(type);
         UUID id = parseUuid(entityId, "entityId");
@@ -89,10 +87,10 @@ public class DiscussionApplicationService {
     }
 
     @Transactional
-    public Map<String, Object> createDiscussion(String entityType,
-                                                String entityId,
-                                                String rawTitle,
-                                                String rawInitialMessage) {
+    public DiscussionSummary createDiscussion(String entityType,
+                                              String entityId,
+                                              String rawTitle,
+                                              String rawInitialMessage) {
         DiscussionEntityType type = DiscussionEntityType.parse(entityType);
         requireEntityRead(type);
         UUID id = parseUuid(entityId, "entityId");
@@ -135,12 +133,12 @@ public class DiscussionApplicationService {
     }
 
     @Transactional
-    public List<Map<String, Object>> getMessages(String discussionId, boolean markRead) {
+    public List<DiscussionMessage> getMessages(String discussionId, boolean markRead) {
         requireAnyAccess();
         UUID discId = parseUuid(discussionId, "discussionId");
         requireDiscussionExists(discId);
 
-        List<Map<String, Object>> messages = discussions.findMessages(discId);
+        List<DiscussionMessage> messages = discussions.findMessages(discId);
         if (markRead) {
             markReadInternal(discId, AuditLogService.currentUsername());
         }
@@ -148,7 +146,7 @@ public class DiscussionApplicationService {
     }
 
     @Transactional
-    public Map<String, Object> postMessage(String discussionId, String rawMessage) {
+    public DiscussionMessage postMessage(String discussionId, String rawMessage) {
         requireAnyAccess();
         UUID discId = parseUuid(discussionId, "discussionId");
         requireDiscussionExists(discId);
@@ -169,13 +167,9 @@ public class DiscussionApplicationService {
         audit.log("POST_DISCUSSION_MESSAGE", "discussion_messages", String.valueOf(msgId),
                 Map.of("discussionId", discussionId));
 
-        Map<String, Object> refs = discussions.findDiscussionRefs(discId);
+        DiscussionRefs refs = discussions.findDiscussionRefs(discId).orElse(new DiscussionRefs(null, null));
         eventPublisher.publishToAll(new DiscussionEvent(
-                "MESSAGE_CREATED",
-                discId,
-                toUuidOrNull(refs.get("leadId")),
-                toUuidOrNull(refs.get("opportunityId")),
-                username
+                "MESSAGE_CREATED", discId, refs.leadId(), refs.opportunityId(), username
         ));
         return discussions.findMessageById(msgId);
     }
@@ -199,14 +193,14 @@ public class DiscussionApplicationService {
 
     private void markReadInternal(UUID discussionId, String username) {
         discussions.upsertReadMarker(discussionId, username);
-        Map<String, Object> refs = discussions.findDiscussionRefs(discussionId);
+        DiscussionRefs refs = discussions.findDiscussionRefs(discussionId).orElse(new DiscussionRefs(null, null));
         eventPublisher.publishToUser(username, new DiscussionEvent(
-                "DISCUSSION_READ",
-                discussionId,
-                toUuidOrNull(refs.get("leadId")),
-                toUuidOrNull(refs.get("opportunityId")),
-                username
+                "DISCUSSION_READ", discIdOrNull(discussionId), refs.leadId(), refs.opportunityId(), username
         ));
+    }
+
+    private static UUID discIdOrNull(UUID id) {
+        return id;
     }
 
     private void requireEntityExists(DiscussionEntityType type, UUID id) {
@@ -243,17 +237,5 @@ public class DiscussionApplicationService {
         } catch (IllegalArgumentException e) {
             throw ApiException.badRequest("Neplatné UUID pro parametr '" + label + "'.");
         }
-    }
-
-    private static UUID toUuidOrNull(Object v) {
-        if (v == null) return null;
-        String s = String.valueOf(v).trim();
-        return s.isEmpty() ? null : UUID.fromString(s);
-    }
-
-    private static Instant toInstant(Object v) {
-        if (v instanceof Timestamp ts) return ts.toInstant();
-        if (v instanceof Instant i) return i;
-        return null;
     }
 }
