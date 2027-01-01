@@ -150,13 +150,17 @@ import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../share
               <h3>Skupiny s přístupem (oprávnění)</h3>
               <div class="page-subtitle">
                 @if (entityName() === 'opportunity') {
-                  @if ((model()['stage_code'] || '').toUpperCase() === 'NEW') {
-                    Příležitost je ve stavu <strong>NEW</strong> — je viditelná všem skupinám.
+                  @if ((model()['stage_code'] || '').toUpperCase() === 'WON' || (model()['stage_code'] || '').toUpperCase() === 'LOST') {
+                    Vyhraná/prohraná příležitost — vidí ji pouze admin, vlastník a přiřazené skupiny (včetně zděděných z leadu).
                   } @else {
-                    Přiřazené skupiny (včetně skupin zděděných po konverzi z leadu).
+                    Otevřená příležitost — vidí ji všechny skupiny. Přiřazení určuje přístup po jejím výhře/prohře.
                   }
                 } @else {
-                  Tyto skupiny mají přístup k leadu a po konverzi se automaticky přenesou na vytvořenou příležitost.
+                  @if ((model()['status'] || '').toUpperCase() === 'DISQUALIFIED' || (model()['status'] || '').toUpperCase() === 'WON' || (model()['status'] || '').toUpperCase() === 'LOST') {
+                    Uzavřený lead — vidí jej pouze admin, vlastník a přiřazené skupiny.
+                  } @else {
+                    Otevřený lead — vidí jej všechny skupiny. Po konverzi se přiřazené skupiny automaticky přenesou na příležitost.
+                  }
                 }
               </div>
             </div>

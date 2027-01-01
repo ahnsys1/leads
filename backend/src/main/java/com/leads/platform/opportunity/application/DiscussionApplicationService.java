@@ -15,6 +15,8 @@ import com.leads.platform.opportunity.domain.DiscussionRepository;
 import com.leads.platform.opportunity.domain.DiscussionSummary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -59,6 +61,12 @@ public class DiscussionApplicationService {
                 .toList();
 
         for (UUID id : parsedIds) {
+            if (!canAccessEntityDiscussion(type, id)) {
+                result.put(id.toString(), new DiscussionEntityStatus(
+                        id.toString(), 0, 0, 0, false, null
+                ));
+                continue;
+            }
             List<DiscussionSummary> threads = discussions.findDiscussionsForEntity(type, id, username);
             long msgCount = 0;
             long unreadCount = 0;
@@ -83,6 +91,7 @@ public class DiscussionApplicationService {
         requireEntityRead(type);
         UUID id = parseUuid(entityId, "entityId");
         requireEntityExists(type, id);
+        requireEntityDiscussionAccess(type, id);
         return discussions.findDiscussionsForEntity(type, id, AuditLogService.currentUsername());
     }
 
@@ -95,6 +104,7 @@ public class DiscussionApplicationService {
         requireEntityRead(type);
         UUID id = parseUuid(entityId, "entityId");
         requireEntityExists(type, id);
+        requireEntityDiscussionAccess(type, id);
 
         String title = rawTitle == null ? "" : rawTitle.trim();
         if (title.isEmpty()) {
@@ -126,9 +136,10 @@ public class DiscussionApplicationService {
         audit.log("CREATE_DISCUSSION", "discussions", String.valueOf(discussionId),
                 Map.of("entityType", type.code(), "entityId", entityId, "title", title));
 
-        eventPublisher.publishToAll(new DiscussionEvent(
+        DiscussionEvent event = new DiscussionEvent(
                 "DISCUSSION_CREATED", discussionId, leadId, opportunityId, username
-        ));
+        );
+        publishAfterCommit(() -> publishToDiscussionViewers(event));
         return discussions.findDiscussionSummary(discussionId, username);
     }
 
@@ -137,6 +148,7 @@ public class DiscussionApplicationService {
         requireAnyAccess();
         UUID discId = parseUuid(discussionId, "discussionId");
         requireDiscussionExists(discId);
+        requireDiscussionAccess(discId);
 
         List<DiscussionMessage> messages = discussions.findMessages(discId);
         if (markRead) {
@@ -150,6 +162,7 @@ public class DiscussionApplicationService {
         requireAnyAccess();
         UUID discId = parseUuid(discussionId, "discussionId");
         requireDiscussionExists(discId);
+        DiscussionRefs refs = requireDiscussionAccess(discId);
 
         String message = rawMessage == null ? "" : rawMessage.trim();
         if (message.isEmpty()) {
@@ -167,10 +180,10 @@ public class DiscussionApplicationService {
         audit.log("POST_DISCUSSION_MESSAGE", "discussion_messages", String.valueOf(msgId),
                 Map.of("discussionId", discussionId));
 
-        DiscussionRefs refs = discussions.findDiscussionRefs(discId).orElse(new DiscussionRefs(null, null));
-        eventPublisher.publishToAll(new DiscussionEvent(
+        DiscussionEvent event = new DiscussionEvent(
                 "MESSAGE_CREATED", discId, refs.leadId(), refs.opportunityId(), username
-        ));
+        );
+        publishAfterCommit(() -> publishToDiscussionViewers(event));
         return discussions.findMessageById(msgId);
     }
 
@@ -179,6 +192,7 @@ public class DiscussionApplicationService {
         requireAnyAccess();
         UUID discId = parseUuid(discussionId, "discussionId");
         requireDiscussionExists(discId);
+        requireDiscussionAccess(discId);
         markReadInternal(discId, AuditLogService.currentUsername());
         return Map.of("discussionId", discussionId, "read", true);
     }
@@ -194,13 +208,27 @@ public class DiscussionApplicationService {
     private void markReadInternal(UUID discussionId, String username) {
         discussions.upsertReadMarker(discussionId, username);
         DiscussionRefs refs = discussions.findDiscussionRefs(discussionId).orElse(new DiscussionRefs(null, null));
-        eventPublisher.publishToUser(username, new DiscussionEvent(
-                "DISCUSSION_READ", discIdOrNull(discussionId), refs.leadId(), refs.opportunityId(), username
-        ));
+        publishAfterCommit(() -> eventPublisher.publishToUser(username, new DiscussionEvent(
+                "DISCUSSION_READ", discussionId, refs.leadId(), refs.opportunityId(), username
+        )));
     }
 
-    private static UUID discIdOrNull(UUID id) {
-        return id;
+    private void publishToDiscussionViewers(DiscussionEvent event) {
+        List<String> usernames = perms.findDiscussionViewers(event.leadId(), event.opportunityId());
+        eventPublisher.publishToUsers(usernames, event);
+    }
+
+    private void publishAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private void requireEntityExists(DiscussionEntityType type, UUID id) {
@@ -212,6 +240,27 @@ public class DiscussionApplicationService {
     private void requireDiscussionExists(UUID discussionId) {
         if (!discussions.discussionExists(discussionId)) {
             throw ApiException.notFound("Diskuze nebyla nalezena.");
+        }
+    }
+
+    private DiscussionRefs requireDiscussionAccess(UUID discussionId) {
+        DiscussionRefs refs = discussions.findDiscussionRefs(discussionId)
+                .orElseThrow(() -> ApiException.notFound("Diskuze nebyla nalezena."));
+        if (!perms.canAccessDiscussion(refs.leadId(), refs.opportunityId())) {
+            throw ApiException.forbidden("Nemáte oprávnění k této diskuzi.");
+        }
+        return refs;
+    }
+
+    private boolean canAccessEntityDiscussion(DiscussionEntityType type, UUID id) {
+        return type == DiscussionEntityType.LEAD
+                ? perms.canAccessDiscussion(id, null)
+                : perms.canAccessDiscussion(null, id);
+    }
+
+    private void requireEntityDiscussionAccess(DiscussionEntityType type, UUID id) {
+        if (!canAccessEntityDiscussion(type, id)) {
+            throw ApiException.forbidden("Nemáte oprávnění k diskuzím tohoto záznamu.");
         }
     }
 

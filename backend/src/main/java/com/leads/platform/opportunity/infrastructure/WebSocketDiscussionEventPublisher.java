@@ -5,6 +5,7 @@ import com.leads.platform.opportunity.domain.DiscussionEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -16,8 +17,11 @@ public class WebSocketDiscussionEventPublisher implements DiscussionEventPublish
     }
 
     @Override
-    public void publishToAll(DiscussionEvent event) {
-        handler.broadcast(toPayload(event));
+    public void publishToUsers(List<String> usernames, DiscussionEvent event) {
+        Map<String, Object> payload = toPayload(event);
+        for (String username : usernames) {
+            handler.sendToUser(username, payload);
+        }
     }
 
     @Override

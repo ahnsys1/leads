@@ -14,6 +14,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -57,6 +58,27 @@ class PermissionServiceTest {
 
         assertFalse(service.hasPermission("lead", PermissionService.Action.READ));
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void adminCanAccessAnyDiscussionWithoutRepositoryCheck() {
+        setAuth("admin", "ROLE_ADMIN");
+        PermissionService service = new PermissionService(repository);
+
+        assertTrue(service.canAccessDiscussion(UUID.randomUUID(), null));
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void discussionAccessIsScopedToCurrentUser() {
+        setAuth("sales", "ROLE_USER");
+        UUID leadId = UUID.randomUUID();
+        UUID opportunityId = UUID.randomUUID();
+        when(repository.canAccessDiscussion(leadId, opportunityId, "sales")).thenReturn(true);
+        PermissionService service = new PermissionService(repository);
+
+        assertTrue(service.canAccessDiscussion(leadId, opportunityId));
+        verify(repository).canAccessDiscussion(leadId, opportunityId, "sales");
     }
 
     @Test

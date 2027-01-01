@@ -53,6 +53,10 @@ public class JdbcLeadConversionRepository implements LeadConversionRepository {
                 opportunityId, accountId, command.leadId()
         );
         jdbc.update(
+                "UPDATE discussions SET opportunity_id = ? WHERE lead_id = ?::uuid AND opportunity_id IS NULL",
+                opportunityId, command.leadId()
+        );
+        jdbc.update(
                 "UPDATE leads SET status = 'CONVERTED', converted = TRUE, updated_at = NOW() WHERE id = ?::uuid",
                 command.leadId()
         );

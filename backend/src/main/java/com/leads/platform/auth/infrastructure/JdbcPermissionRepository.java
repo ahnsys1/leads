@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Repository
 public class JdbcPermissionRepository implements PermissionRepository {
@@ -33,7 +34,17 @@ public class JdbcPermissionRepository implements PermissionRepository {
 
     @Override
     public String leadVisibilitySql(String tableAlias) {
-        return "(" + tableAlias + ".owner_username = ? OR EXISTS (" +
+        return "(" +
+                "(" +
+                "  UPPER(COALESCE(" + tableAlias + ".status, '')) NOT IN ('WON', 'LOST', 'DISQUALIFIED') " +
+                "  AND NOT EXISTS (" +
+                "    SELECT 1 FROM opportunities lo " +
+                "    WHERE lo.source_lead_id = " + tableAlias + ".id " +
+                "      AND UPPER(COALESCE(lo.stage_code, '')) IN ('WON', 'LOST')" +
+                "  )" +
+                ") " +
+                "OR " + tableAlias + ".owner_username = ? " +
+                "OR EXISTS (" +
                 "  SELECT 1 FROM lead_groups lg " +
                 "  JOIN group_members gm ON gm.group_id = lg.group_id " +
                 "  JOIN app_users u ON u.id = gm.user_id " +
@@ -45,7 +56,7 @@ public class JdbcPermissionRepository implements PermissionRepository {
     @Override
     public String opportunityVisibilitySql(String tableAlias) {
         return "(" +
-                "UPPER(COALESCE(" + tableAlias + ".stage_code, '')) = 'NEW' " +
+                "UPPER(COALESCE(" + tableAlias + ".stage_code, '')) NOT IN ('WON', 'LOST') " +
                 "OR " + tableAlias + ".owner_username = ? " +
                 "OR EXISTS (" +
                 "  SELECT 1 FROM opportunity_groups og " +
@@ -80,6 +91,84 @@ public class JdbcPermissionRepository implements PermissionRepository {
                 Boolean.class, opportunityId, username, username, username
         );
         return Boolean.TRUE.equals(allowed);
+    }
+
+    @Override
+    public boolean canAccessDiscussion(UUID leadId, UUID opportunityId, String username) {
+        Boolean allowed = jdbc.queryForObject(
+                "WITH discussion_context AS (" +
+                        "  SELECT ?::uuid AS lead_id, ?::uuid AS opportunity_id" +
+                        "), resolved AS (" +
+                        "  SELECT COALESCE(c.lead_id, o.source_lead_id) AS lead_id, o.id AS opportunity_id " +
+                        "  FROM discussion_context c " +
+                        "  LEFT JOIN opportunities o ON o.id = c.opportunity_id" +
+                        ") " +
+                        "SELECT EXISTS (" +
+                        "  SELECT 1 FROM resolved r " +
+                        "  JOIN leads l ON l.id = r.lead_id " +
+                        "  WHERE l.owner_username = ? " +
+                        "     OR EXISTS (" +
+                        "       SELECT 1 FROM lead_groups lg " +
+                        "       JOIN group_members gm ON gm.group_id = lg.group_id " +
+                        "       JOIN app_users u ON u.id = gm.user_id " +
+                        "       WHERE lg.lead_id = l.id AND u.username = ? AND u.active = TRUE" +
+                        "     )" +
+                        ") OR EXISTS (" +
+                        "  SELECT 1 FROM resolved r " +
+                        "  JOIN opportunities o ON o.id = r.opportunity_id " +
+                        "  WHERE r.lead_id IS NULL " +
+                        "    AND (o.owner_username = ? OR EXISTS (" +
+                        "      SELECT 1 FROM opportunity_groups og " +
+                        "      JOIN group_members gm ON gm.group_id = og.group_id " +
+                        "      JOIN app_users u ON u.id = gm.user_id " +
+                        "      WHERE og.opportunity_id = o.id AND u.username = ? AND u.active = TRUE" +
+                        "    ))" +
+                        ")",
+                Boolean.class, leadId, opportunityId, username, username, username, username
+        );
+        return Boolean.TRUE.equals(allowed);
+    }
+
+    @Override
+    public List<String> findDiscussionViewers(UUID leadId, UUID opportunityId) {
+        return jdbc.queryForList(
+                "WITH discussion_context AS (" +
+                        "  SELECT ?::uuid AS lead_id, ?::uuid AS opportunity_id" +
+                        "), resolved AS (" +
+                        "  SELECT COALESCE(c.lead_id, o.source_lead_id) AS lead_id, o.id AS opportunity_id " +
+                        "  FROM discussion_context c " +
+                        "  LEFT JOIN opportunities o ON o.id = c.opportunity_id" +
+                        ") " +
+                        "SELECT DISTINCT u.username FROM app_users u " +
+                        "WHERE u.active = TRUE AND (" +
+                        "  EXISTS (" +
+                        "    SELECT 1 FROM app_user_roles ur " +
+                        "    JOIN app_roles r ON r.id = ur.role_id " +
+                        "    WHERE ur.user_id = u.id AND r.code = 'ADMIN'" +
+                        "  ) " +
+                        "  OR EXISTS (" +
+                        "    SELECT 1 FROM resolved c JOIN leads l ON l.id = c.lead_id " +
+                        "    WHERE l.owner_username = u.username" +
+                        "  ) " +
+                        "  OR EXISTS (" +
+                        "    SELECT 1 FROM resolved c " +
+                        "    JOIN lead_groups lg ON lg.lead_id = c.lead_id " +
+                        "    JOIN group_members gm ON gm.group_id = lg.group_id " +
+                        "    WHERE c.lead_id IS NOT NULL AND gm.user_id = u.id" +
+                        "  ) " +
+                        "  OR EXISTS (" +
+                        "    SELECT 1 FROM resolved c JOIN opportunities o ON o.id = c.opportunity_id " +
+                        "    WHERE c.lead_id IS NULL AND o.owner_username = u.username" +
+                        "  ) " +
+                        "  OR EXISTS (" +
+                        "    SELECT 1 FROM resolved c " +
+                        "    JOIN opportunity_groups og ON og.opportunity_id = c.opportunity_id " +
+                        "    JOIN group_members gm ON gm.group_id = og.group_id " +
+                        "    WHERE c.lead_id IS NULL AND gm.user_id = u.id" +
+                        "  )" +
+                        ")",
+                String.class, leadId, opportunityId
+        );
     }
 
     @Override

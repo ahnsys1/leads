@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class PermissionService {
@@ -96,6 +97,17 @@ public class PermissionService {
                     "Nemáte přístup k této příležitosti (není ve stavu NEW ani nepatří do vaší skupiny)."
             );
         }
+    }
+
+    public boolean canAccessDiscussion(UUID leadId, UUID opportunityId) {
+        if (isAdmin()) return true;
+        String username = AuditLogService.currentUsername();
+        if ("system".equals(username) || username == null || username.isBlank()) return false;
+        return permissions.canAccessDiscussion(leadId, opportunityId, username);
+    }
+
+    public List<String> findDiscussionViewers(UUID leadId, UUID opportunityId) {
+        return permissions.findDiscussionViewers(leadId, opportunityId);
     }
 
     public List<Map<String, Object>> getUserModulesWithPermissions(String username) {
