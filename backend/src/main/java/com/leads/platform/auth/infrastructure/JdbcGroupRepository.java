@@ -195,6 +195,39 @@ public class JdbcGroupRepository implements GroupRepository {
         }
     }
 
+    @Override
+    public List<Map<String, Object>> findOpportunityGroups(UUID opportunityId) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT g.id::text, g.name, g.description " +
+                        "FROM crm_groups g " +
+                        "WHERE g.id IN (SELECT og.group_id FROM opportunity_groups og WHERE og.opportunity_id = ?) " +
+                        "   OR g.id IN (SELECT lg.group_id FROM lead_groups lg " +
+                        "               JOIN opportunities o ON o.source_lead_id = lg.lead_id " +
+                        "               WHERE o.id = ?) " +
+                        "ORDER BY g.name",
+                opportunityId, opportunityId
+        );
+    }
+
+    @Override
+    public boolean opportunityExists(UUID opportunityId) {
+        Boolean exists = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM opportunities WHERE id = ?)", Boolean.class, opportunityId
+        );
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public void replaceOpportunityGroups(UUID opportunityId, List<UUID> groupIds) {
+        jdbc.update("DELETE FROM opportunity_groups WHERE opportunity_id = ?", opportunityId);
+        for (UUID gid : groupIds) {
+            jdbc.update(
+                    "INSERT INTO opportunity_groups (opportunity_id, group_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    opportunityId, gid
+            );
+        }
+    }
+
     private static Instant toInstant(Object v) {
         if (v instanceof Timestamp ts) return ts.toInstant();
         if (v instanceof Instant i) return i;

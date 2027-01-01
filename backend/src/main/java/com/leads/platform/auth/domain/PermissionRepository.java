@@ -8,6 +8,8 @@ public interface PermissionRepository {
 
     boolean canAccessLead(String leadId, String username, String visibilitySql);
 
+    boolean canAccessOpportunity(String opportunityId, String username, String visibilitySql);
+
     List<Map<String, Object>> findUserModulesWithPermissions(String username);
 
     List<String> findUserRoles(String username);

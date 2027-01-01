@@ -180,6 +180,33 @@ public class GroupApplicationService {
         return Map.of("leadId", leadId, "groups", enrichLeadGroups(lid));
     }
 
+    public List<Map<String, Object>> getOpportunityGroups(String opportunityId) {
+        perms.require("opportunities", PermissionService.Action.READ);
+        UUID oid = parseUuid(opportunityId, "opportunityId");
+        perms.requireOpportunityAccess(opportunityId);
+        return enrichOpportunityGroups(oid);
+    }
+
+    @Transactional
+    public Map<String, Object> updateOpportunityGroups(String opportunityId, List<String> groupIds) {
+        perms.require("opportunities", PermissionService.Action.UPDATE);
+        UUID oid = parseUuid(opportunityId, "opportunityId");
+        if (!groups.opportunityExists(oid)) throw ApiException.notFound("Příležitost nebyla nalezena.");
+        perms.requireOpportunityAccess(opportunityId);
+        List<UUID> parsed = groupIds.stream().map(g -> parseUuid(g, "groupId")).toList();
+        groups.replaceOpportunityGroups(oid, parsed);
+        audit.log("UPDATE_OPPORTUNITY_GROUPS", "opportunity_groups", opportunityId, Map.of("groupIds", groupIds));
+        return Map.of("opportunityId", opportunityId, "groups", enrichOpportunityGroups(oid));
+    }
+
+    private List<Map<String, Object>> enrichOpportunityGroups(UUID oid) {
+        List<Map<String, Object>> list = groups.findOpportunityGroups(oid);
+        for (Map<String, Object> g : list) {
+            g.put("members", groups.findMembers(parseUuid(String.valueOf(g.get("id")), "groupId")));
+        }
+        return list;
+    }
+
     private List<Map<String, Object>> enrichLeadGroups(UUID lid) {
         List<Map<String, Object>> list = groups.findLeadGroups(lid);
         for (Map<String, Object> g : list) {

@@ -21,4 +21,7 @@ public interface GroupRepository {
     List<Map<String, Object>> findLeadGroups(UUID leadId);
     boolean leadExists(UUID leadId);
     void replaceLeadGroups(UUID leadId, List<UUID> groupIds);
+    List<Map<String, Object>> findOpportunityGroups(UUID opportunityId);
+    boolean opportunityExists(UUID opportunityId);
+    void replaceOpportunityGroups(UUID opportunityId, List<UUID> groupIds);
 }

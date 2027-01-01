@@ -248,8 +248,10 @@ export class OpportunityChatModalComponent implements OnChanges, OnDestroy {
       this.lastMsgCount = 0;
       void this.refreshAll(true);
       this.socket.connect();
-      this.wsSub = this.socket.events$.subscribe(() => {
-        void this.refreshAll(false);
+      this.wsSub = this.socket.events$.subscribe(event => {
+        if (event.type === 'DISCUSSION_CREATED' || event.type === 'MESSAGE_CREATED') {
+          void this.refreshAll(false);
+        }
       });
     }
   }

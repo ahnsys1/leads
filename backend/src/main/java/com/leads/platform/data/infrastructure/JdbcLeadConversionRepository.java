@@ -40,6 +40,14 @@ public class JdbcLeadConversionRepository implements LeadConversionRepository {
                 accountId, contactId, command.leadId(), command.owner(), command.notes()
         );
 
+        // Inherit all groups assigned to the source lead so the same groups have permission on the opportunity
+        jdbc.update(
+                "INSERT INTO opportunity_groups (opportunity_id, group_id) " +
+                        "SELECT ?, lg.group_id FROM lead_groups lg WHERE lg.lead_id = ?::uuid " +
+                        "ON CONFLICT DO NOTHING",
+                opportunityId, command.leadId()
+        );
+
         jdbc.update(
                 "UPDATE activities SET opportunity_id = ?, account_id = ? WHERE lead_id = ?::uuid",
                 opportunityId, accountId, command.leadId()

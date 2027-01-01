@@ -143,6 +143,46 @@ import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../share
         }
       </form>
 
+      @if (!isNew() && (entityName() === 'opportunity' || entityName() === 'lead')) {
+        <div class="card mt-3">
+          <div class="card-header">
+            <div>
+              <h3>Skupiny s přístupem (oprávnění)</h3>
+              <div class="page-subtitle">
+                @if (entityName() === 'opportunity') {
+                  @if ((model()['stage_code'] || '').toUpperCase() === 'NEW') {
+                    Příležitost je ve stavu <strong>NEW</strong> — je viditelná všem skupinám.
+                  } @else {
+                    Přiřazené skupiny (včetně skupin zděděných po konverzi z leadu).
+                  }
+                } @else {
+                  Tyto skupiny mají přístup k leadu a po konverzi se automaticky přenesou na vytvořenou příležitost.
+                }
+              </div>
+            </div>
+            @if (canEdit()) {
+              <button type="button" class="btn btn-sm btn-primary" (click)="saveAssignedGroups()">
+                Uložit skupiny ({{ selectedGroupIds().size }})
+              </button>
+            }
+          </div>
+          <div class="flex flex-wrap gap-2">
+            @for (g of allGroups(); track g.id) {
+              <label class="group-chip" [class.checked]="selectedGroupIds().has(g.id)">
+                <input type="checkbox"
+                       [disabled]="!canEdit()"
+                       [checked]="selectedGroupIds().has(g.id)"
+                       (change)="toggleAssignedGroup(g.id)" />
+                <strong>{{ g.name }}</strong>
+                <span class="muted small">({{ g.members?.length || 0 }} uživatelů)</span>
+              </label>
+            } @empty {
+              <span class="muted">Zatím nejsou vytvořeny žádné skupiny.</span>
+            }
+          </div>
+        </div>
+      }
+
       @if (!isNew() && entityName() === 'opportunity') {
         <app-opportunity-documents
           [opportunityId]="recordId()"
@@ -232,6 +272,13 @@ import { TableSortState, sortIndicator, sortRows, toggleSort } from '../../share
     .ref-row { display: flex; align-items: center; gap: 6px; }
     .ref-row select { flex: 1; min-width: 0; }
     .ml-1 { margin-left: 4px; }
+    .small { font-size: 12px; }
+    .group-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
+      border: 1px solid var(--border-strong); background: #fff; font-size: 13px; cursor: pointer;
+    }
+    .group-chip.checked { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+    .group-chip input { width: auto; margin: 0; }
   `]
 })
 export class EntityFormComponent implements OnInit, OnDestroy {
@@ -259,6 +306,8 @@ export class EntityFormComponent implements OnInit, OnDestroy {
   chatOpen = signal(false);
   chatHasUnread = signal(false);
   chatUnreadCount = signal(0);
+  allGroups = signal<any[]>([]);
+  selectedGroupIds = signal<Set<string>>(new Set());
   private wsSub: Subscription | null = null;
 
   ind(col: string): string { return sortIndicator(this.relatedSort(), col); }
@@ -411,6 +460,7 @@ export class EntityFormComponent implements OnInit, OnDestroy {
 
       if (id !== 'new') {
         await this.loadRelatedTabs(id);
+        await this.loadAssignedGroups(name, id);
       }
     } catch (e: any) {
       this.error.set(e?.error?.error ?? 'Nepodařilo se načíst formulář.');
@@ -424,6 +474,54 @@ export class EntityFormComponent implements OnInit, OnDestroy {
         && r.sourceEntityName === name
         && r.sourceColumn === fieldName
     );
+  }
+
+  private async loadAssignedGroups(entityName: string, id: string): Promise<void> {
+    if (entityName !== 'lead' && entityName !== 'opportunity') {
+      this.allGroups.set([]);
+      this.selectedGroupIds.set(new Set());
+      return;
+    }
+    try {
+      const [groups, assigned] = await Promise.all([
+        this.api.listGroups(),
+        entityName === 'lead'
+          ? this.api.getLeadGroups(id)
+          : this.api.getOpportunityGroups(id)
+      ]);
+      this.allGroups.set(groups);
+      this.selectedGroupIds.set(new Set((assigned || []).map((g: any) => String(g.id))));
+    } catch {
+      this.allGroups.set([]);
+      this.selectedGroupIds.set(new Set());
+    }
+  }
+
+  toggleAssignedGroup(groupId: string): void {
+    const next = new Set(this.selectedGroupIds());
+    if (next.has(groupId)) next.delete(groupId);
+    else next.add(groupId);
+    this.selectedGroupIds.set(next);
+  }
+
+  async saveAssignedGroups(): Promise<void> {
+    const name = this.entityName();
+    const id = this.recordId();
+    if (this.isNew() || (name !== 'lead' && name !== 'opportunity')) return;
+    this.error.set('');
+    this.message.set('');
+    try {
+      const ids = Array.from(this.selectedGroupIds());
+      if (name === 'lead') {
+        await this.api.updateLeadGroups(id, ids);
+      } else {
+        await this.api.updateOpportunityGroups(id, ids);
+      }
+      this.message.set('Přiřazené skupiny (oprávnění) byly uloženy.');
+      await this.loadAssignedGroups(name, id);
+    } catch (e: any) {
+      this.error.set(e?.error?.error ?? 'Uložení skupin selhalo.');
+    }
   }
 
   private async loadRelatedTabs(id: string): Promise<void> {

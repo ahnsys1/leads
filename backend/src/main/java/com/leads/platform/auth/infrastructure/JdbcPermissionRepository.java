@@ -41,6 +41,15 @@ public class JdbcPermissionRepository implements PermissionRepository {
     }
 
     @Override
+    public boolean canAccessOpportunity(String opportunityId, String username, String visibilitySql) {
+        Boolean allowed = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM opportunities o WHERE o.id = ?::uuid AND " + visibilitySql + ")",
+                Boolean.class, opportunityId, username, username, username
+        );
+        return Boolean.TRUE.equals(allowed);
+    }
+
+    @Override
     public List<Map<String, Object>> findUserModulesWithPermissions(String username) {
         return jdbc.queryForList(
                 "SELECT m.code, m.name, m.description, m.category, m.icon, m.route, m.entity_name AS \"entityName\", " +

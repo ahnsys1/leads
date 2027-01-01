@@ -44,6 +44,7 @@ public class OpportunityDocumentApplicationService {
         perms.require(MODULE, PermissionService.Action.READ);
         UUID oppId = parseUuid(opportunityId, "opportunityId");
         requireOpportunityExists(oppId);
+        perms.requireOpportunityAccess(opportunityId);
         return documents.findDocuments(oppId);
     }
 
@@ -52,6 +53,7 @@ public class OpportunityDocumentApplicationService {
         perms.require(MODULE, PermissionService.Action.UPDATE);
         UUID oppId = parseUuid(opportunityId, "opportunityId");
         requireOpportunityExists(oppId);
+        perms.requireOpportunityAccess(opportunityId);
 
         if (file == null || file.isEmpty()) {
             throw ApiException.badRequest("Vyberte neprázdný soubor (.pdf, .docx nebo .pptx).");
@@ -87,6 +89,7 @@ public class OpportunityDocumentApplicationService {
         perms.require(MODULE, PermissionService.Action.READ);
         UUID oppId = parseUuid(opportunityId, "opportunityId");
         UUID docId = parseUuid(documentId, "documentId");
+        perms.requireOpportunityAccess(opportunityId);
         return documents.findDocumentDownload(oppId, docId)
                 .orElseThrow(() -> ApiException.notFound("Dokument nebyl nalezen."));
     }
@@ -96,6 +99,7 @@ public class OpportunityDocumentApplicationService {
         perms.require(MODULE, PermissionService.Action.UPDATE);
         UUID oppId = parseUuid(opportunityId, "opportunityId");
         UUID docId = parseUuid(documentId, "documentId");
+        perms.requireOpportunityAccess(opportunityId);
         if (documents.deleteDocument(oppId, docId) == 0) {
             throw ApiException.notFound("Dokument nebyl nalezen.");
         }

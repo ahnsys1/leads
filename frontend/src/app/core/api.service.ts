@@ -263,6 +263,12 @@ export class ApiService {
   updateLeadGroups(leadId: string, groupIds: string[]): Promise<any> {
     return firstValueFrom(this.http.put(`${API_BASE}/leads/${leadId}/groups`, { groupIds }));
   }
+  getOpportunityGroups(opportunityId: string): Promise<any[]> {
+    return firstValueFrom(this.http.get<any[]>(`${API_BASE}/opportunities/${opportunityId}/groups`));
+  }
+  updateOpportunityGroups(opportunityId: string, groupIds: string[]): Promise<any> {
+    return firstValueFrom(this.http.put(`${API_BASE}/opportunities/${opportunityId}/groups`, { groupIds }));
+  }
 
   // Opportunity documents (.pdf, .docx, .pptx stored in PostgreSQL)
   listOpportunityDocuments(opportunityId: string): Promise<any[]> {

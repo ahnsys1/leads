@@ -126,6 +126,12 @@ public class DynamicDataService {
             where.add(perms.leadVisibilitySql(table));
             params.add(username);
             params.add(username);
+        } else if ("opportunity".equals(entityName) && !perms.canSeeAllOpportunities()) {
+            String username = AuditLogService.currentUsername();
+            where.add(perms.opportunityVisibilitySql(table));
+            params.add(username);
+            params.add(username);
+            params.add(username);
         }
 
         String whereSql = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
@@ -157,6 +163,8 @@ public class DynamicDataService {
                 .orElseThrow(() -> ApiException.notFound("Záznam nebyl nalezen."));
         if ("lead".equals(entityName)) {
             perms.requireLeadAccess(id);
+        } else if ("opportunity".equals(entityName)) {
+            perms.requireOpportunityAccess(id);
         }
         return row;
     }
@@ -305,6 +313,12 @@ public class DynamicDataService {
             where.add(perms.leadVisibilitySql(table));
             params.add(username);
             params.add(username);
+        } else if ("opportunity".equals(entityName) && !perms.canSeeAllOpportunities()) {
+            String username = AuditLogService.currentUsername();
+            where.add(perms.opportunityVisibilitySql(table));
+            params.add(username);
+            params.add(username);
+            params.add(username);
         }
         String whereSql = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
         List<Map<String, Object>> rows = records.lookup(table, displayField, whereSql, params, 200);
@@ -320,6 +334,12 @@ public class DynamicDataService {
                     if ("lead".equals(entityName) && !perms.canSeeAllLeads()) {
                         String username = AuditLogService.currentUsername();
                         extraWhere = " AND " + perms.leadVisibilitySql(table);
+                        incParams.add(username);
+                        incParams.add(username);
+                    } else if ("opportunity".equals(entityName) && !perms.canSeeAllOpportunities()) {
+                        String username = AuditLogService.currentUsername();
+                        extraWhere = " AND " + perms.opportunityVisibilitySql(table);
+                        incParams.add(username);
                         incParams.add(username);
                         incParams.add(username);
                     }

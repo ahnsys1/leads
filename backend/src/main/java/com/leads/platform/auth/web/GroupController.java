@@ -76,6 +76,16 @@ public class GroupController {
         return groupService.updateLeadGroups(leadId, toStringList(body.get("groupIds")));
     }
 
+    @GetMapping("/opportunities/{opportunityId}/groups")
+    public List<Map<String, Object>> getOpportunityGroups(@PathVariable String opportunityId) {
+        return groupService.getOpportunityGroups(opportunityId);
+    }
+
+    @PutMapping("/opportunities/{opportunityId}/groups")
+    public Map<String, Object> updateOpportunityGroups(@PathVariable String opportunityId, @RequestBody Map<String, Object> body) {
+        return groupService.updateOpportunityGroups(opportunityId, toStringList(body.get("groupIds")));
+    }
+
     private static List<String> toStringList(Object raw) {
         if (!(raw instanceof List<?> list)) return List.of();
         return list.stream()
